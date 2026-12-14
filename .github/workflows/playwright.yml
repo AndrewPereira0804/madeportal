@@ -32,6 +32,10 @@ jobs:
       run: npx playwright install --with-deps chromium
     - name: Check local test safeguards
       run: npm run test:env:guards
+    - name: Check finance accounting and annual rollover
+      run: npm run test:finance
+    - name: Check calendar dates, exports, and schema safeguards
+      run: npm run test:calendar
     - name: Start disposable local database
       run: npm run test:env:start
     - name: Run RLS integration tests

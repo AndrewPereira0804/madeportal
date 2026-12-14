@@ -32,6 +32,8 @@ import PartyEventsTool from "./PartyEventsTool";
 import ProfessionalDevelopmentEventsTool from "./ProfessionalDevelopmentEventsTool";
 import StewardWaitOnTool from "./StewardWaitOnTool";
 import TreasurerBudgetTools from "./TreasurerBudgetTools";
+import DesktopToolNotice from "../../../components/ui/DesktopToolNotice";
+import { usePhoneLayout } from "../../../lib/usePhoneLayout";
 
 const stewardRoleSlugs = new Set(["stew", "steward"]);
 const recorderRoleSlugs = new Set(["rec", "recorder"]);
@@ -218,6 +220,7 @@ export function ChairToolsIndex() {
 }
 
 export function ChairToolPage() {
+  const phone = usePhoneLayout();
   const { roleSlug, "*": toolPathParam } = useParams<{ roleSlug: string; "*": string }>();
   const { roles, loading: rolesLoading } = useRoles();
   const normalizedRoleSlug = normalizeRoleSlugForDisplay(roleSlug ?? "");
@@ -362,6 +365,7 @@ export function ChairToolPage() {
   }
 
   if (nestedToolPath === "wait-ons" && stewardRoleSlugs.has(normalizedRoleSlug)) {
+    if (phone) return <DesktopToolNotice title="Wait-on schedule builder" />;
     return (
       <StewardWaitOnTool
         ownerLabel={getRoleLabel(normalizedRoleSlug)}

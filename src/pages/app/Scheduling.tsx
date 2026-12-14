@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import supabase from "../../config/supabaseClient";
 import {
   canManageCalendarWindows as canManageRoleCalendarWindows,
@@ -8,10 +9,12 @@ import {
 } from "../../auth/roleAccess";
 import useRoles from "../../auth/useRoles";
 import EventTagBadges from "../../components/events/EventTagBadges";
-import { Button, Card, EmptyState, Input, PageHeader, SectionHeader, Select } from "../../components/ui";
+import { Badge, Button, Card, EmptyState, Input, PageHeader, SectionHeader, Select } from "../../components/ui";
+import { usePhoneLayout } from "../../lib/usePhoneLayout";
 import { normalizeAlumniEventDetails } from "../../lib/alumniEvents";
 import { normalizeCommunityServiceEventDetails } from "../../lib/communityServiceEvents";
-import { compareEventDateTimes, formatEventDateTime, getEventDateTimeMs } from "../../lib/eventDateTime";
+import { compareEventDateTimes, eventDateTimeToInstant, formatEventDateTime, toCurrentEventTimestamp, toEventDateTimeInputValue } from "../../lib/eventDateTime";
+import { downloadCalendarExport, type CalendarExportEvent } from "../../lib/calendarExport";
 import {
   eventTypeOptions,
   eventHasTag,
@@ -49,6 +52,7 @@ type EventRow = {
   created_by: string;
   visible_to_alum: boolean;
   visible_to_neophyte: boolean;
+  is_mandatory: boolean;
 };
 
 type CalendarDisplayMode = "agenda" | "calendar";
@@ -62,6 +66,50 @@ type AgendaGroup = {
 };
 
 const calendarWindowSelectColumns = "id, start, end, name";
+const eventInstants = new WeakMap<EventRow, { start: number; end: number }>();
+
+function eventInstantMs(value: string) {
+  return eventDateTimeToInstant(value)?.getTime() ?? Number.NaN;
+}
+
+function getEventInstants(event: EventRow) {
+  let instants = eventInstants.get(event);
+  if (!instants) {
+    instants = { start: eventInstantMs(event.start), end: eventInstantMs(event.end) };
+    eventInstants.set(event, instants);
+  }
+  return instants;
+}
+
+function chapterToday() {
+  return toCalendarDate(toCurrentEventTimestamp().slice(0, 10));
+}
+
+function chapterDayStartMs(day: Date) {
+  return eventInstantMs(`${toDateKey(day)}T00:00:00`);
+}
+
+async function fetchCalendarEvents() {
+  const events: EventRow[] = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase.from("events")
+      .select("id, created_at, title, description, event_type, event_tags, details, start, end, created_by, visible_to_alum, visible_to_neophyte, is_mandatory")
+      .order("start", { ascending: true }).order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) return { data: null, error };
+    events.push(...(data ?? []) as EventRow[]);
+    if ((data?.length ?? 0) < pageSize) return { data: events, error: null };
+  }
+}
+
+function toCalendarExportEvent(event: EventRow): CalendarExportEvent {
+  const location = event.event_type === "community_service"
+    ? normalizeCommunityServiceEventDetails(event.details).location
+    : event.event_type === "alumni_event" ? normalizeAlumniEventDetails(event.details).location : null;
+  return { id: event.id, title: event.title, description: event.description, start: event.start, end: event.end,
+    is_mandatory: event.is_mandatory, location };
+}
 
 function getEmptyCalendarWindowDraft(): CalendarWindowDraft {
   return {
@@ -96,42 +144,26 @@ function sortCalendarWindows(windows: CalendarWindow[]) {
 function toWindowTimestamp(value: string, endOfDay: boolean) {
   const dateOnlyMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (dateOnlyMatch) {
-    const [, year, month, day] = dateOnlyMatch;
-    return new Date(
-      Number(year),
-      Number(month) - 1,
-      Number(day),
-      endOfDay ? 23 : 0,
-      endOfDay ? 59 : 0,
-      endOfDay ? 59 : 0,
-      endOfDay ? 999 : 0,
-    ).getTime();
+    return eventInstantMs(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00"}`);
   }
 
-  return getEventDateTimeMs(value);
+  return eventInstantMs(value);
 }
 
 function getWindowsForEvent(event: EventRow, windows: CalendarWindow[]) {
-  const eventStart = getEventDateTimeMs(event.start);
-  const eventEnd = getEventDateTimeMs(event.end);
+  const { start: eventStart, end: eventEnd } = getEventInstants(event);
 
   return windows.filter((window) => {
     const start = toWindowTimestamp(window.start, false);
     const end = toWindowTimestamp(window.end, true);
 
-    return eventStart <= end && eventEnd >= start;
+    return eventStart <= end && eventEnd > start;
   });
 }
 
 function toDayStart(date: Date) {
   const next = new Date(date);
   next.setHours(0, 0, 0, 0);
-  return next;
-}
-
-function toDayEnd(date: Date) {
-  const next = new Date(date);
-  next.setHours(23, 59, 59, 999);
   return next;
 }
 
@@ -160,17 +192,10 @@ function buildMonthGrid(monthDate: Date) {
   });
 }
 
-function eventIntersectsDay(event: EventRow, day: Date) {
-  const dayStart = toDayStart(day).getTime();
-  const dayEnd = dayStart + 24 * 60 * 60 * 1000 - 1;
-  return eventIntersectsRange(event, dayStart, dayEnd);
-}
-
 function eventIntersectsRange(event: EventRow, rangeStart: number, rangeEnd: number) {
-  const eventStart = getEventDateTimeMs(event.start);
-  const eventEnd = getEventDateTimeMs(event.end);
+  const { start: eventStart, end: eventEnd } = getEventInstants(event);
 
-  return eventStart <= rangeEnd && eventEnd >= rangeStart;
+  return eventStart <= rangeEnd && eventEnd > rangeStart;
 }
 
 function formatMonthHeading(date: Date) {
@@ -186,8 +211,8 @@ function formatDayHeading(dateKey: string) {
 }
 
 function formatEventTime(event: EventRow, day: Date) {
-  const dayStart = toDayStart(day).getTime();
-  const eventStart = getEventDateTimeMs(event.start);
+  const dayStart = chapterDayStartMs(day);
+  const eventStart = getEventInstants(event).start;
 
   if (eventStart < dayStart) {
     return "Continues";
@@ -205,10 +230,9 @@ function getEventDescription(event: EventRow) {
 }
 
 function isSameEventDay(event: EventRow) {
-  const startMs = getEventDateTimeMs(event.start);
-  const endMs = getEventDateTimeMs(event.end);
-
-  return startMs > 0 && endMs > 0 && toDateKey(new Date(startMs)) === toDateKey(new Date(endMs));
+  const start = toEventDateTimeInputValue(event.start);
+  const end = toEventDateTimeInputValue(event.end);
+  return Boolean(start && end && start.slice(0, 10) === end.slice(0, 10));
 }
 
 function formatAgendaDate(event: EventRow, options: Intl.DateTimeFormatOptions = {
@@ -237,26 +261,26 @@ function getUpcomingEvents(events: EventRow[], now: Date) {
   const nowMs = now.getTime();
 
   return events
-    .filter((event) => getEventDateTimeMs(event.end) >= nowMs)
+    .filter((event) => getEventInstants(event).end > nowMs)
     .sort((a, b) => compareEventDateTimes(a.start, b.start));
 }
 
 function getAgendaGroups(events: EventRow[], now: Date): AgendaGroup[] {
   const nowMs = now.getTime();
-  const todayStart = toDayStart(now);
-  const todayEnd = toDayEnd(now);
+  const todayStart = toCalendarDate(toCurrentEventTimestamp(now).slice(0, 10));
+  const todayEnd = chapterDayStartMs(addDays(todayStart, 1)) - 1;
   const tomorrowStart = addDays(todayStart, 1);
-  const weekEnd = toDayEnd(addDays(todayStart, 6 - todayStart.getDay()));
+  const weekEnd = chapterDayStartMs(addDays(todayStart, 7 - todayStart.getDay())) - 1;
   const todayEvents: EventRow[] = [];
   const weekEvents: EventRow[] = [];
   const upcomingEvents: EventRow[] = [];
 
   for (const event of events) {
-    if (eventIntersectsRange(event, nowMs, todayEnd.getTime())) {
+    if (eventIntersectsRange(event, nowMs, todayEnd)) {
       todayEvents.push(event);
     } else if (
-      tomorrowStart.getTime() <= weekEnd.getTime() &&
-      eventIntersectsRange(event, tomorrowStart.getTime(), weekEnd.getTime())
+      chapterDayStartMs(tomorrowStart) <= weekEnd &&
+      eventIntersectsRange(event, chapterDayStartMs(tomorrowStart), weekEnd)
     ) {
       weekEvents.push(event);
     } else {
@@ -419,6 +443,7 @@ function AgendaEventCard({
   isExpanded,
   onToggle,
   detailIdPrefix,
+  onExport,
   variant = "standard",
 }: {
   event: EventRow;
@@ -426,8 +451,10 @@ function AgendaEventCard({
   isExpanded: boolean;
   onToggle: (eventId: string) => void;
   detailIdPrefix: string;
+  onExport: (event: EventRow) => void;
   variant?: "standard" | "next-up";
 }) {
+  const isPhone = usePhoneLayout();
   const matchingWindows = getWindowsForEvent(event, windows);
   const description = getEventDescription(event);
   const detailsId = `${detailIdPrefix}-${event.id}`;
@@ -435,7 +462,7 @@ function AgendaEventCard({
 
   return (
     <article
-      className={`agenda-event-card ${isNextUp ? "agenda-event-card--next-up" : ""} ${isExpanded ? "is-expanded" : ""}`}
+      className={`agenda-event-card ${isPhone ? "phone-calendar-event" : ""} ${isNextUp ? "agenda-event-card--next-up" : ""} ${isExpanded ? "is-expanded" : ""}`}
     >
       <button
         type="button"
@@ -444,7 +471,11 @@ function AgendaEventCard({
         aria-controls={detailsId}
         onClick={() => onToggle(event.id)}
       >
-        <span className="agenda-event-date">
+        {isPhone ? <span className="phone-event-summary">
+          <span className="phone-event-heading"><strong>{event.title}</strong>{event.is_mandatory && <Badge variant="warning">Mandatory</Badge>}</span>
+          <span className="phone-event-time">{formatAgendaTimeRange(event)}</span>
+          <span className="phone-event-open">{isExpanded ? "Hide details" : "Details →"}</span>
+        </span> : <><span className="agenda-event-date">
           <span>{formatAgendaDate(event, { weekday: "short" })}</span>
           <strong>{formatAgendaDate(event, { month: "short", day: "numeric" })}</strong>
         </span>
@@ -452,7 +483,7 @@ function AgendaEventCard({
           {isNextUp && <span className="agenda-event-kicker">Next Up</span>}
           <span className="agenda-event-heading">
             <span className="agenda-event-title">{event.title}</span>
-            <EventTagBadges eventTags={event.event_tags} eventType={event.event_type} />
+            <EventTagBadges eventTags={event.event_tags} eventType={event.event_type} isMandatory={event.is_mandatory} />
           </span>
           <span className="agenda-event-date-line">{formatAgendaDate(event)}</span>
           <span className="agenda-event-time">{formatAgendaTimeRange(event)}</span>
@@ -464,11 +495,12 @@ function AgendaEventCard({
             </span>
             <span className="agenda-event-open-label">{isExpanded ? "Hide details" : "View details"}</span>
           </span>
-        </span>
+        </span></>}
       </button>
 
       {isExpanded && (
         <div id={detailsId} className="agenda-event-expanded">
+          {isPhone && <div className="mb-2"><EventTagBadges eventTags={event.event_tags} eventType={event.event_type} /></div>}
           {description && <p className="mb-1">{description}</p>}
           <p className="mb-1">
             <strong>Starts:</strong> {formatEventDateTime(event.start)}
@@ -477,6 +509,10 @@ function AgendaEventCard({
             <strong>Ends:</strong> {formatEventDateTime(event.end)}
           </p>
           <EventTypePublicDetails event={event} />
+          <Button className="my-2" size="sm" variant="outline-secondary"
+            aria-label={`Add ${event.title} to calendar (.ics)`} onClick={() => onExport(event)}>
+            Add to calendar (.ics)
+          </Button>
           <p className="mb-0 text-body-secondary">
             <strong>Schedule windows:</strong>{" "}
             {matchingWindows.length > 0
@@ -490,6 +526,8 @@ function AgendaEventCard({
 }
 
 export default function Scheduling() {
+  const isPhone = usePhoneLayout();
+  const [params, setParams] = useSearchParams();
   const { roles, loading: rolesLoading } = useRoles();
   const [agendaNow] = useState(() => new Date());
   const [events, setEvents] = useState<EventRow[]>([]);
@@ -503,31 +541,33 @@ export default function Scheduling() {
   const [calendarWindowsExpanded, setCalendarWindowsExpanded] = useState(false);
   const [selectedWindowId, setSelectedWindowId] = useState<string>("all");
   const [selectedEventType, setSelectedEventType] = useState<EventTypeFilter>("all");
-  const [displayMode, setDisplayMode] = useState<CalendarDisplayMode>("agenda");
+  const [desktopDisplayMode, setDisplayMode] = useState<CalendarDisplayMode>("agenda");
+  const displayMode = isPhone ? "agenda" : desktopDisplayMode;
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [currentMonth, setCurrentMonth] = useState(() => {
-    const today = new Date();
+    const today = chapterToday();
     return new Date(today.getFullYear(), today.getMonth(), 1);
   });
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [expandedEventIds, setExpandedEventIds] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const canManageEvents = useMemo(() => canManageRoleEvents(roles), [roles]);
   const canManageCalendarWindows = useMemo(() => canManageRoleCalendarWindows(roles), [roles]);
 
   useEffect(() => {
+    let current = true;
     async function fetchCalendarData() {
       setLoading(true);
       setErrorMessage(null);
 
       const [windowResult, eventResult] = await Promise.all([
         supabase.from("calendars").select(calendarWindowSelectColumns).order("start", { ascending: true }),
-        supabase
-          .from("events")
-          .select("id, created_at, title, description, event_type, event_tags, details, start, end, created_by, visible_to_alum, visible_to_neophyte")
-          .order("start", { ascending: true }),
+        fetchCalendarEvents(),
       ]);
+      if (!current) return;
 
       if (windowResult.error) {
         setErrorMessage(`Could not load school schedule windows: ${windowResult.error.message}`);
@@ -550,7 +590,13 @@ export default function Scheduling() {
       setLoading(false);
     }
 
-    fetchCalendarData();
+    void fetchCalendarData().catch(() => {
+      if (!current) return;
+      setErrorMessage("Could not load the calendar. Please reload to try again.");
+      setEvents([]);
+      setLoading(false);
+    });
+    return () => { current = false; };
   }, []);
 
   const visibleEvents = useMemo(() => {
@@ -604,8 +650,10 @@ export default function Scheduling() {
 
     for (const day of monthGridDays) {
       const key = toDateKey(day);
+      const dayStart = chapterDayStartMs(day);
+      const dayEnd = chapterDayStartMs(addDays(day, 1)) - 1;
       const dayEvents = filteredEvents
-        .filter((event) => eventIntersectsDay(event, day))
+        .filter((event) => eventIntersectsRange(event, dayStart, dayEnd))
         .sort((a, b) => compareEventDateTimes(a.start, b.start));
       map.set(key, dayEvents);
     }
@@ -623,6 +671,44 @@ export default function Scheduling() {
   const agendaGroups = useMemo(() => getAgendaGroups(upcomingAgendaEvents, agendaNow), [agendaNow, upcomingAgendaEvents]);
   const agendaEventCount = upcomingAgendaEvents.length;
   const nextUpEvent = upcomingAgendaEvents[0] ?? null;
+
+  const monthEvents = useMemo(() => {
+    const monthStart = chapterDayStartMs(currentMonth);
+    const nextMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1);
+    return filteredEvents.filter(event => eventIntersectsRange(event, monthStart, chapterDayStartMs(nextMonth) - 1));
+  }, [currentMonth, filteredEvents]);
+  const exportableEvents = displayMode === "calendar" ? monthEvents : upcomingAgendaEvents;
+  const focusedEventId = params.get("event");
+  const focusedEvent = visibleEvents.find(event => event.id === focusedEventId) ?? null;
+  const phoneAgendaGroups = useMemo(() => {
+    const today = toCurrentEventTimestamp(agendaNow).slice(0, 10);
+    const groups = new Map<string, EventRow[]>();
+    for (const event of upcomingAgendaEvents) {
+      const startDay = toEventDateTimeInputValue(event.start).slice(0, 10);
+      const day = startDay < today ? today : startDay;
+      groups.set(day, [...(groups.get(day) ?? []), event]);
+    }
+    return [...groups].sort(([left], [right]) => left.localeCompare(right));
+  }, [upcomingAgendaEvents, agendaNow]);
+
+  function closePhoneEvent() {
+    const next = new URLSearchParams(params);
+    next.delete("event");
+    setParams(next);
+  }
+
+  function exportEvents(rows: EventRow[], filename: string, name?: string) {
+    setExportError(null);
+    try {
+      downloadCalendarExport(rows.map(toCalendarExportEvent), filename, name);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "Could not export these events.");
+    }
+  }
+
+  function exportEvent(event: EventRow) {
+    exportEvents([event], `event-${event.id}.ics`);
+  }
 
   function toggleEventExpanded(eventId: string) {
     setExpandedEventIds((current) => {
@@ -782,20 +868,25 @@ export default function Scheduling() {
   }
 
   return (
-    <Card>
+    <Card className={isPhone ? "phone-calendar-page" : undefined}>
       <PageHeader
-        title="Scheduling"
-        subtitle="Official chapter schedule with school schedule windows. All event times are shown in America/New_York."
+        title={isPhone ? "Calendar" : "Scheduling"}
+        subtitle={isPhone ? "Chapter time · America/New_York" : "Official chapter schedule with school schedule windows. All event times are shown in America/New_York."}
         bordered
         actions={
-          !rolesLoading && canManageEvents ? (
+          !isPhone && !rolesLoading && canManageEvents ? (
             <Button to="/app/events/manage">Manage Events</Button>
           ) : undefined
         }
       />
 
-      <div className="schedule-control-bar">
-        <div className="schedule-filter-row">
+      {isPhone && <div className="phone-page-actions">
+        <Button variant="outline-secondary" size="sm" aria-expanded={filtersExpanded} aria-controls="calendar-filters"
+          onClick={() => setFiltersExpanded(expanded => !expanded)}>Filters</Button>
+        {(selectedEventType !== "all" || selectedWindowId !== "all") && <span className="text-body-secondary">Filtered events</span>}
+      </div>}
+      <div className={isPhone ? "phone-calendar-options" : "schedule-control-bar"}>
+        {(!isPhone || filtersExpanded) && <div id="calendar-filters" className="schedule-filter-row">
           <Select
             id="windowFilter"
             className="schedule-filter-field"
@@ -841,9 +932,22 @@ export default function Scheduling() {
               </option>
             ))}
           </Select>
-        </div>
+          {isPhone && <div className="phone-page-actions">
+            <Button variant="outline-secondary" size="sm" disabled={loading || rolesLoading || !!errorMessage || upcomingAgendaEvents.length === 0}
+              onClick={() => exportEvents(upcomingAgendaEvents, "made-portal-upcoming.ics", "Made Portal — Upcoming events")}>
+              Export upcoming events (.ics)
+            </Button>
+            {!rolesLoading && canManageEvents && <Button to="/app/events/manage" variant="outline-secondary" size="sm">Manage events</Button>}
+          </div>}
+        </div>}
 
-        <div className="schedule-view-actions">
+        {!isPhone && <div className="schedule-view-actions">
+          <Button variant="outline-secondary" disabled={loading || rolesLoading || !!errorMessage || exportableEvents.length === 0}
+            onClick={() => exportEvents(exportableEvents,
+              displayMode === "calendar" ? `made-portal-${toDateKey(currentMonth).slice(0, 7)}.ics` : "made-portal-upcoming.ics",
+              displayMode === "calendar" ? `Made Portal — ${formatMonthHeading(currentMonth)}` : "Made Portal — Upcoming events")}>
+            {displayMode === "calendar" ? "Export this month (.ics)" : "Export upcoming events (.ics)"}
+          </Button>
           {displayMode === "agenda" ? (
             <Button
               type="button"
@@ -865,10 +969,10 @@ export default function Scheduling() {
               Agenda
             </Button>
           )}
-        </div>
+        </div>}
       </div>
 
-      {!rolesLoading && canManageCalendarWindows && (
+      {(!isPhone || filtersExpanded) && !rolesLoading && canManageCalendarWindows && (
         <section className="calendar-window-management">
           <SectionHeader
             className="mt-0"
@@ -977,14 +1081,14 @@ export default function Scheduling() {
         </section>
       )}
 
-      <div className="mt-4 d-flex flex-wrap gap-2 align-items-end justify-content-between">
+      {!isPhone && <div className="mt-4 d-flex flex-wrap gap-2 align-items-end justify-content-between">
         <SectionHeader
           className="mt-0"
           title={displayMode === "agenda" ? "Agenda" : "Month View"}
           description={
             displayMode === "agenda"
               ? `Showing ${agendaEventCount} upcoming event${agendaEventCount === 1 ? "" : "s"} in these filters.`
-              : `Showing ${filteredEvents.length} event${filteredEvents.length === 1 ? "" : "s"} in these filters.`
+              : `Showing ${monthEvents.length} event${monthEvents.length === 1 ? "" : "s"} this month in these filters.`
           }
         />
         <div className="d-flex gap-2 flex-wrap">
@@ -1005,7 +1109,7 @@ export default function Scheduling() {
                   variant="outline-secondary"
                   size="sm"
                   onClick={() => {
-                    const today = new Date();
+                    const today = chapterToday();
                     setCurrentMonth(new Date(today.getFullYear(), today.getMonth(), 1));
                     setSelectedDateKey(toDateKey(today));
                   }}
@@ -1025,10 +1129,25 @@ export default function Scheduling() {
             </>
           ) : null}
         </div>
-      </div>
+      </div>}
 
       {loading && <p className="announcements-state">Loading calendar...</p>}
       {errorMessage && <p className="mt-4 text-danger">{errorMessage}</p>}
+      {exportError && <p className="mt-4 text-danger" role="alert">{exportError}</p>}
+
+      {isPhone && !loading && !rolesLoading && (focusedEventId ? <section aria-label="Event details">
+        <Button variant="ghost" size="sm" onClick={closePhoneEvent}>← Back to agenda</Button>
+        {focusedEvent ? <AgendaEventCard event={focusedEvent} windows={windows} isExpanded onToggle={closePhoneEvent}
+          detailIdPrefix="phone-focused-event" onExport={exportEvent} />
+          : <p role="status">This event is unavailable or is not visible to your account.</p>}
+      </section> : <div className="phone-calendar-agenda">
+        {phoneAgendaGroups.length === 0 ? <EmptyState compact title="No upcoming events" description="Try changing your filters." />
+          : phoneAgendaGroups.map(([day, dayEvents]) => <section key={day} className="phone-agenda-day" aria-label={formatDayHeading(day)}>
+            <h2 className="phone-day-heading">{formatDayHeading(day)}</h2>
+            <div className="phone-list">{dayEvents.map(event => <AgendaEventCard key={event.id} event={event} windows={windows}
+              isExpanded={expandedEventIds.has(event.id)} onToggle={toggleEventExpanded} detailIdPrefix="phone-agenda-event" onExport={exportEvent} />)}</div>
+          </section>)}
+      </div>)}
 
       {!loading && displayMode === "calendar" && filteredEvents.length === 0 && (
         <EmptyState
@@ -1037,7 +1156,7 @@ export default function Scheduling() {
         />
       )}
 
-      {!loading && displayMode === "agenda" && (
+      {!isPhone && !loading && displayMode === "agenda" && (
         <>
           <section className="next-up-section" aria-label="Next Up">
             <SectionHeader
@@ -1053,6 +1172,7 @@ export default function Scheduling() {
                 isExpanded={expandedEventIds.has(nextUpEvent.id)}
                 onToggle={toggleEventExpanded}
                 detailIdPrefix="next-up-event-details"
+                onExport={exportEvent}
                 variant="next-up"
               />
             ) : (
@@ -1089,6 +1209,7 @@ export default function Scheduling() {
                             isExpanded={expandedEventIds.has(event.id)}
                             onToggle={toggleEventExpanded}
                             detailIdPrefix={`agenda-${group.key}-event-details`}
+                            onExport={exportEvent}
                           />
                         ))}
                       </div>
@@ -1120,6 +1241,7 @@ export default function Scheduling() {
                     isExpanded={expandedEventIds.has(event.id)}
                     onToggle={toggleEventExpanded}
                     detailIdPrefix="month-event-details"
+                    onExport={exportEvent}
                   />
                 ))}
               </div>
@@ -1164,9 +1286,9 @@ export default function Scheduling() {
                         <div
                           key={`${key}-${event.id}`}
                           className={`calendar-event-chip ${getEventTypeClassName(event.event_type)}`}
-                          title={`${getEventTagsLabel(event.event_tags, event.event_type)}: ${event.title}`}
+                          title={`${event.is_mandatory ? "Mandatory · " : ""}${getEventTagsLabel(event.event_tags, event.event_type)}: ${event.title}`}
                         >
-                          <strong>{formatEventTime(event, day)}</strong> {event.title}
+                          <strong>{formatEventTime(event, day)}</strong> {event.is_mandatory && <span>Mandatory · </span>}{event.title}
                         </div>
                       ))}
                       {dayEvents.length > 2 && <div className="calendar-event-more">+{dayEvents.length - 2} more</div>}

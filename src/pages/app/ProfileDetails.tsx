@@ -6,6 +6,7 @@ type ProfileDetailsProps = {
   profile: ProfileRow;
   majors: MajorRow[];
   roles: RoleDetail[];
+  compact?: boolean;
 };
 
 function displayValue(value: string | number | null) {
@@ -20,7 +21,7 @@ function statusPillClass(status: ProfileRow["status"]) {
   return `status-pill status-${status}`;
 }
 
-export default function ProfileDetails({ profile, majors, roles }: ProfileDetailsProps) {
+export default function ProfileDetails({ profile, majors, roles, compact = false }: ProfileDetailsProps) {
   const majorById = useMemo(() => {
     const lookup = new Map<number, MajorRow>();
     for (const major of majors) {
@@ -35,12 +36,12 @@ export default function ProfileDetails({ profile, majors, roles }: ProfileDetail
 
   return (
     <section className="account-section">
-      <h2 className="h5 mb-3">Profile data</h2>
+      <h2 className="h5 mb-3">{compact ? "Profile" : "Profile data"}</h2>
       <dl className="account-detail-grid">
-        <div>
+        {!compact && <div>
           <dt>User ID</dt>
           <dd>{profile.user_id}</dd>
-        </div>
+        </div>}
         <div>
           <dt>Email</dt>
           <dd>{displayValue(profile.email)}</dd>
@@ -51,10 +52,10 @@ export default function ProfileDetails({ profile, majors, roles }: ProfileDetail
             <span className={statusPillClass(profile.status)}>{profile.status}</span>
           </dd>
         </div>
-        <div>
+        {!compact && <div>
           <dt>Created</dt>
           <dd>{displayValue(formatCreatedAt(profile.created_at))}</dd>
-        </div>
+        </div>}
         <div>
           <dt>Name</dt>
           <dd>{displayValue(profile.name)}</dd>

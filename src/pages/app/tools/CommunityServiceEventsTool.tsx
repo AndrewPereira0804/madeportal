@@ -5,6 +5,7 @@ import { useAuth } from "../../../auth/authContext";
 import { canManageCommunityServiceEvents } from "../../../auth/roleAccess";
 import useRoles from "../../../auth/useRoles";
 import EventTagBadges from "../../../components/events/EventTagBadges";
+import EventDateTimeFields from "../../../components/events/EventDateTimeFields";
 import {
   Button,
   Card,
@@ -33,7 +34,7 @@ import {
 import {
   compareEventDateTimes,
   formatEventDateTime,
-  isEventEndAfterStart,
+  getEventDateTimeRangeError,
   toEventTimestamp,
 } from "../../../lib/eventDateTime";
 
@@ -45,6 +46,7 @@ type CommunityServiceEventRow = {
   event_type: "community_service";
   start: string;
   end: string;
+  is_mandatory: boolean;
   created_by: string;
   visible_to_alum: boolean;
   visible_to_neophyte: boolean;
@@ -59,6 +61,7 @@ type CommunityServiceDraft = {
   location: string;
   start: string;
   end: string;
+  is_mandatory: boolean;
 };
 
 type AttendeeDraft = {
@@ -72,7 +75,7 @@ type CommunityServiceEventsToolProps = {
 };
 
 const communityServiceEventSelect =
-  "id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, details";
+  "id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, is_mandatory, details";
 
 const emptyDraft: CommunityServiceDraft = {
   name: "",
@@ -81,6 +84,7 @@ const emptyDraft: CommunityServiceDraft = {
   location: "",
   start: "",
   end: "",
+  is_mandatory: false,
 };
 
 const emptyAttendeeDraft: AttendeeDraft = {
@@ -243,8 +247,9 @@ export default function CommunityServiceEventsTool({
       return;
     }
 
-    if (!isEventEndAfterStart(draft.start, draft.end)) {
-      setErrorMessage("End date/time must be after start date/time.");
+    const dateTimeError = getEventDateTimeRangeError(draft.start, draft.end);
+    if (dateTimeError) {
+      setErrorMessage(dateTimeError);
       return;
     }
 
@@ -261,6 +266,7 @@ export default function CommunityServiceEventsTool({
         event_tags: ["community_service"],
         start: toEventTimestamp(draft.start),
         end: toEventTimestamp(draft.end),
+        is_mandatory: draft.is_mandatory,
         created_by: userId,
         visible_to_alum: false,
         visible_to_neophyte: false,
@@ -442,18 +448,14 @@ export default function CommunityServiceEventsTool({
             value={draft.location}
             onChange={(event) => setDraft((current) => ({ ...current, location: event.target.value }))}
           />
-          <Input
-            label="Start"
-            type="datetime-local"
-            value={draft.start}
-            onChange={(event) => setDraft((current) => ({ ...current, start: event.target.value }))}
-          />
-          <Input
-            label="End"
-            type="datetime-local"
-            value={draft.end}
-            onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))}
-          />
+          <EventDateTimeFields start={draft.start} end={draft.end} disabled={saving}
+            onStartChange={value => setDraft(current => ({ ...current, start: value }))}
+            onEndChange={value => setDraft(current => ({ ...current, end: value }))} />
+          <label className="form-check budget-form-full">
+            <input className="form-check-input" type="checkbox" checked={draft.is_mandatory} disabled={saving}
+              onChange={event => setDraft(current => ({ ...current, is_mandatory: event.target.checked }))} />
+            <span className="form-check-label">Mandatory event</span>
+          </label>
         </div>
 
         <div className="d-flex gap-2 mt-3 flex-wrap">
@@ -485,7 +487,7 @@ export default function CommunityServiceEventsTool({
               <article key={serviceEvent.id} className="party-event-card service-event-card">
                 <div className="party-event-summary">
                   <div>
-                    <EventTagBadges eventTags={serviceEvent.event_tags} eventType="community_service" />
+                    <EventTagBadges isMandatory={serviceEvent.is_mandatory} eventTags={serviceEvent.event_tags} eventType="community_service" />
                     <h3>{serviceEvent.title}</h3>
                     <p>{formatEventDateTime(serviceEvent.start)} to {formatEventDateTime(serviceEvent.end)}</p>
                   </div>

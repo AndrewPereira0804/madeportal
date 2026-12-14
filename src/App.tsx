@@ -10,6 +10,8 @@ import SystemAdmin from "./pages/app/SystemAdmin";
 import NotFound from "./pages/NotFound";
 import AppLayout from "./layout/AppLayout";
 import Dashboard from "./pages/app/Dashboard";
+import MyFinances from "./pages/app/MyFinances";
+import More from "./pages/app/More";
 import Scheduling from "./pages/app/Scheduling";
 import Announcements from "./pages/app/Announcements";
 import Account from "./pages/app/Account";
@@ -107,6 +109,8 @@ export default function App() {
           <Route path="/app" element={<AppLayout />}>
             <Route index element={<Dashboard />} />
             <Route path="scheduling" element={<Scheduling />} />
+            <Route path="finances" element={<MyFinances />} />
+            <Route path="more" element={<More />} />
             <Route path="wait-ons" element={<WaitOnSchedule />} />
             <Route path="events/manage" element={<ManageEvents />} />
             <Route path="tools" element={<ChairToolsIndex />} />

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   canAccessAllChairTools,
   canAccessManagement,
@@ -27,6 +28,8 @@ import {
   SectionHeader,
 } from "../../components/ui";
 import EventTagBadges from "../../components/events/EventTagBadges";
+import DashboardWeekCalendar from "../../components/events/DashboardWeekCalendar";
+import MemberFinanceSummary from "../../components/budget/MemberFinanceSummary";
 import supabase from "../../config/supabaseClient";
 import {
   formatMoney,
@@ -41,6 +44,7 @@ import { formatEventDateTime, toCurrentEventTimestamp } from "../../lib/eventDat
 import type { EventTypeSlug } from "../../lib/eventTypes";
 import { getPublishedWaitOnsForUserWeek } from "../../lib/waitOnQueries";
 import { formatWaitOnSlotLabel, getCurrentWeekStartValue, type WaitOnAssignment } from "../../lib/waitOns";
+import { usePhoneLayout } from "../../lib/usePhoneLayout";
 
 type DashboardProfile = {
   name: string | null;
@@ -72,6 +76,7 @@ type EventPreview = {
   created_by: string | null;
   visible_to_alum: boolean;
   visible_to_neophyte: boolean;
+  is_mandatory: boolean;
 };
 
 const RECENT_ANNOUNCEMENT_WINDOW_DAYS = 14;
@@ -150,6 +155,7 @@ function SkeletonStack() {
 }
 
 export default function Dashboard() {
+  const isPhone = usePhoneLayout();
   const { session } = useAuth();
   const { roles, loading: rolesLoading } = useRoles();
   const userId = session?.user?.id ?? null;
@@ -207,7 +213,7 @@ export default function Dashboard() {
           .order("created_at", { ascending: false }),
         supabase
           .from("events")
-          .select("id, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte")
+          .select("id, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, is_mandatory")
           .gte("end", now)
           .order("start", { ascending: true })
           .limit(12),
@@ -269,7 +275,7 @@ export default function Dashboard() {
       if (hasAlumniEventAccess) {
         const { data, error } = await supabase
           .from("events")
-          .select("id, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte")
+          .select("id, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, is_mandatory")
           .overlaps("event_tags", ["alumni_event"])
           .gte("end", now)
           .order("start", { ascending: true })
@@ -345,6 +351,43 @@ export default function Dashboard() {
   const pendingBudgetTotal = pendingBudgetRequests.reduce((total, request) => total + request.amount, 0);
   const hasChairTools = canOpenAllChairTools || chairRoleSlugs.length > 0;
   const currentWaitOnWeek = getCurrentWeekStartValue();
+
+  if (isPhone) return <div className="dashboard-page phone-home">
+    <PageHeader title="Today" subtitle={formatEventDateTime(toCurrentEventTimestamp(), {
+      weekday: "long", month: "long", day: "numeric",
+    })} />
+    {errorMessages.length > 0 && <details className="phone-disclosure">
+      <summary>Some information could not load</summary>
+      <div role="alert">{errorMessages.map(message => <p key={message}>{message}</p>)}</div>
+    </details>}
+    {waitOnAssignments.length > 0 && <Card padding="md" className="phone-summary">
+      <SectionHeader title="Your wait-on" size="sm" />
+      <Link className="phone-list-item" to={`/app/wait-ons?week=${currentWaitOnWeek}`}>
+        <span>{waitOnAssignments.map(assignment => formatWaitOnSlotLabel(assignment.slot_key)).join(" · ")}</span>
+        <span>View assignment →</span>
+      </Link>
+    </Card>}
+    {!loading && !rolesLoading && !isAlumni && hasBudgetAdminAccess && pendingBudgetRequests.length > 0 &&
+      <Card padding="md">
+        <SectionHeader title="Needs your attention" size="sm" />
+        <div className="phone-list">
+          {hasBudgetAdminAccess && pendingBudgetRequests.length > 0 &&
+            <Link className="phone-list-item" to="/app/tools/treasurer/requests">{pendingBudgetRequests.length} expense request{pendingBudgetRequests.length === 1 ? "" : "s"} <span>Review →</span></Link>}
+        </div>
+      </Card>}
+    {userId && <DashboardWeekCalendar key={`week-${userId}`} roles={roles} rolesLoading={rolesLoading} />}
+    {userId && <MemberFinanceSummary key={`finances-${userId}`} userId={userId} />}
+    <Card padding="md">
+      <SectionHeader title="Latest announcements" size="sm"
+        actions={<Button to="/app/announcements" variant="ghost" size="sm">See all</Button>} />
+      {loading || rolesLoading ? <p role="status">Loading announcements...</p> : visibleAnnouncements.length === 0
+        ? <p className="text-body-secondary mb-0">You're caught up.</p>
+        : <div className="phone-list">{visibleAnnouncements.slice(0, 2).map(announcement =>
+          <Link key={announcement.id} className="phone-list-item" to={`/app/announcements?post=${encodeURIComponent(announcement.id)}`}>
+            <strong>{announcement.title}</strong><span>{formatShortDate(announcement.created_at)}</span>
+          </Link>)}</div>}
+    </Card>
+  </div>;
 
   return (
     <div className="dashboard-page">
@@ -456,6 +499,10 @@ export default function Dashboard() {
         </Card>
       )}
 
+      {userId && <MemberFinanceSummary key={`finances-${userId}`} userId={userId} />}
+
+      {userId && <DashboardWeekCalendar key={`week-${userId}`} roles={roles} rolesLoading={rolesLoading} />}
+
       <div className="dashboard-grid">
         <Card className="dashboard-panel" padding="lg">
           <SectionHeader
@@ -483,7 +530,7 @@ export default function Dashboard() {
                   <div className="event-preview-body">
                     <div className="event-preview-heading">
                       <h3>{event.title}</h3>
-                      <EventTagBadges eventTags={event.event_tags} eventType={event.event_type} maxTags={2} />
+                      <EventTagBadges eventTags={event.event_tags} eventType={event.event_type} isMandatory={event.is_mandatory} maxTags={2} />
                     </div>
                     <p>{event.description || "No description provided."}</p>
                     <span>

@@ -7,6 +7,7 @@ import useRoles from "../auth/useRoles";
 import BudgetStatusBadge from "../components/budget/BudgetStatusBadge";
 import SubmitExpenseForm from "../components/budget/SubmitExpenseForm";
 import ExpenseDecisionDialog from "../components/budget/ExpenseDecisionDialog";
+import { useFinanceNavigation } from "../components/budget/useFinanceNavigation";
 import {
   Badge,
   Button,
@@ -27,6 +28,7 @@ import {
 } from "../components/ui";
 import {
   calculateBudgetSummary,
+  getBudgetYear,
   formatMoney,
   type BudgetAccount,
   type BudgetCycle,
@@ -40,14 +42,12 @@ import {
   deleteBudgetAccount,
   denyBudgetTransaction,
   getAllBudgetCycles,
-  getBudgetAccountsByIds,
-  getBudgetAccountsForCycle,
+  getAllBudgetAccounts,
   getBudgetTransactionsByStatus,
   getRoles,
   getSubmitterProfilesByIds,
   getTransactionsForAccounts,
   markBudgetTransactionReimbursed,
-  setActiveBudgetCycle,
   type BudgetSubmitterProfile,
   updateBudgetAccount,
   voidBudgetTransaction,
@@ -62,10 +62,7 @@ type BudgetAdminRow = {
 };
 
 type CycleDraft = {
-  name: string;
-  startDate: string;
-  endDate: string;
-  isActive: boolean;
+  year: string;
 };
 
 type AccountDraft = {
@@ -87,10 +84,7 @@ type BudgetAdminPageProps = {
 };
 
 const emptyCycleDraft: CycleDraft = {
-  name: "",
-  startDate: "",
-  endDate: "",
-  isActive: false,
+  year: String(getBudgetYear()),
 };
 
 const emptyAccountDraft: AccountDraft = {
@@ -140,9 +134,9 @@ function roleLabel(roleSlug: string, roles: BudgetRole[]) {
   return roles.find((role) => role.slug === roleSlug)?.name ?? roleSlug;
 }
 
-function accountLabel(account: BudgetAccount | null, accountId: string, roles: BudgetRole[]) {
+function accountLabel(account: BudgetAccount | null, accountId: string | null, roles: BudgetRole[]) {
   if (!account) {
-    return accountId;
+    return accountId ?? "No tracked budget";
   }
 
   const label = roleLabel(account.role_slug, roles);
@@ -158,22 +152,7 @@ function submitterLabel(profile: BudgetSubmitterProfile | null, submittedBy: str
 }
 
 function validateCycleDraft(draft: CycleDraft) {
-  if (!draft.name.trim()) {
-    return "Cycle name is required.";
-  }
-
-  if (!draft.startDate) {
-    return "Start date is required.";
-  }
-
-  if (!draft.endDate) {
-    return "End date is required.";
-  }
-
-  if (new Date(draft.endDate) <= new Date(draft.startDate)) {
-    return "End date must be after start date.";
-  }
-
+  if (!Number.isInteger(Number(draft.year)) || Number(draft.year) < 2000 || Number(draft.year) > 9999) return "Enter a year between 2000 and 9999.";
   return null;
 }
 
@@ -205,12 +184,12 @@ function getModeHeader(mode: BudgetAdminMode) {
     case "history":
       return {
         title: "Expense History",
-        subtitle: "Review approved, reimbursed, and voided expenses from every budget cycle.",
+        subtitle: "Review approved, reimbursed, denied, and voided expenses across reporting years.",
       };
     case "cycles":
       return {
-        title: "Budget Cycles",
-        subtitle: "Create budget cycles and choose the active cycle.",
+        title: "Annual Budgets",
+        subtitle: "One budget period per calendar year. The current year is selected automatically.",
       };
     case "allocations":
       return {
@@ -230,11 +209,17 @@ export default function BudgetAdminPage({
   returnPath = "/app/tools/treasurer",
 }: BudgetAdminPageProps = {}) {
   const { session } = useAuth();
+  const navigation = useFinanceNavigation("expense");
+  const { isPhone, selected } = navigation;
   const { roles: userRoles, loading: rolesLoading } = useRoles();
   const [pendingRows, setPendingRows] = useState<BudgetAdminRow[]>([]);
   const [approvedRows, setApprovedRows] = useState<BudgetAdminRow[]>([]);
   const [historyRows, setHistoryRows] = useState<BudgetAdminRow[]>([]);
   const [cycles, setCycles] = useState<BudgetCycle[]>([]);
+  const [allAccounts, setAllAccounts] = useState<BudgetAccount[]>([]);
+  const [selectedCycleId, setSelectedCycleId] = useState("");
+  const [loadedCycleId, setLoadedCycleId] = useState<string | null>(null);
+  const [historyYear, setHistoryYear] = useState("all");
   const [roles, setRoles] = useState<BudgetRole[]>([]);
   const [activeAccounts, setActiveAccounts] = useState<BudgetAccount[]>([]);
   const [activeAccountTransactions, setActiveAccountTransactions] = useState<BudgetTransaction[]>([]);
@@ -248,11 +233,11 @@ export default function BudgetAdminPage({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [editingExpense, setEditingExpense] = useState<BudgetTransaction | null>(null);
-  const [expenseDecision, setExpenseDecision] = useState<{ action: "approve" | "void"; transaction: BudgetTransaction } | null>(null);
+  const [expenseDecision, setExpenseDecision] = useState<{ action: "approve" | "void" | "deny"; transaction: BudgetTransaction } | null>(null);
 
   const hasBudgetAccess = canManageBudgets(userRoles);
-  const loading = refreshing || loadedMode !== mode;
-  const activeCycle = cycles.find((cycle) => cycle.is_active) ?? null;
+  const loading = refreshing || loadedMode !== mode || loadedCycleId !== selectedCycleId;
+  const activeCycle = cycles.find((cycle) => selectedCycleId ? cycle.id === selectedCycleId : cycle.is_active) ?? null;
   const modeHeader = getModeHeader(mode);
   const showRequestReview = mode === "all" || mode === "requests";
   const showReimbursements = mode === "all" || mode === "reimbursements";
@@ -260,30 +245,35 @@ export default function BudgetAdminPage({
   const showCycles = mode === "all" || mode === "cycles";
   const showAllocations = mode === "all" || mode === "allocations";
   const showMetrics = showRequestReview || showReimbursements;
+  const detailRows = [
+    ...(showRequestReview ? pendingRows : []), ...(showReimbursements ? approvedRows : []), ...(showHistory ? historyRows : []),
+  ];
+  const visibleHistoryRows = historyRows.filter(row => historyYear === "all" || row.transaction.reporting_year === Number(historyYear));
+  const recordedSpend = visibleHistoryRows.filter(row => row.transaction.status === "approved" || row.transaction.status === "reimbursed");
 
   const loadAdminData = useCallback((isCurrent: () => boolean = () => true) => {
     async function fetchAdminData() {
-      const [requestTransactions, historyTransactions, nextCycles, nextRoles] = await Promise.all([
+      const [requestTransactions, historyTransactions, nextCycles, nextRoles, nextAllAccounts] = await Promise.all([
         getBudgetTransactionsByStatus(["submitted", "approved"]),
-        showHistory ? getBudgetTransactionsByStatus(["approved", "reimbursed", "voided"]) : Promise.resolve([]),
+        showHistory ? getBudgetTransactionsByStatus(["approved", "reimbursed", "voided", "denied"]) : Promise.resolve([]),
         getAllBudgetCycles(),
         getRoles(),
+        getAllBudgetAccounts(),
       ]);
 
       const visibleTransactions = [...requestTransactions, ...historyTransactions];
-      const active = nextCycles.find((cycle) => cycle.is_active) ?? null;
-      const nextActiveAccounts = active ? await getBudgetAccountsForCycle(active.id) : [];
-      const [requestAccounts, submitters, nextAccountTransactions] = await Promise.all([
-        getBudgetAccountsByIds(uniqueStrings(visibleTransactions.map((transaction) => transaction.budget_account_id))),
+      const active = nextCycles.find((cycle) => selectedCycleId ? cycle.id === selectedCycleId : cycle.is_active) ?? null;
+      const nextActiveAccounts = nextAllAccounts.filter(account => account.cycle_id === active?.id);
+      const [submitters, nextAccountTransactions] = await Promise.all([
         getSubmitterProfilesByIds(uniqueStrings(visibleTransactions.flatMap((transaction) => [transaction.submitted_by, transaction.voided_by]))),
         getTransactionsForAccounts(nextActiveAccounts.map((account) => account.id)),
       ]);
 
-      const requestAccountsById = new Map(requestAccounts.map((account) => [account.id, account]));
+      const requestAccountsById = new Map(nextAllAccounts.map((account) => [account.id, account]));
       const cyclesById = new Map(nextCycles.map((cycle) => [cycle.id, cycle]));
       const submittersById = new Map(submitters.map((submitter) => [submitter.user_id, submitter]));
       const toAdminRow = (transaction: BudgetTransaction): BudgetAdminRow => {
-        const account = requestAccountsById.get(transaction.budget_account_id) ?? null;
+        const account = requestAccountsById.get(transaction.budget_account_id ?? "") ?? null;
         return {
           transaction,
           account,
@@ -294,16 +284,17 @@ export default function BudgetAdminPage({
       };
       const rows = requestTransactions.map(toAdminRow);
 
-      return { rows, historyRows: historyTransactions.map(toAdminRow), nextCycles, nextRoles, nextActiveAccounts, nextAccountTransactions };
+      return { rows, historyRows: historyTransactions.map(toAdminRow), nextCycles, nextRoles, nextAllAccounts, nextActiveAccounts, nextAccountTransactions };
     }
 
-    return fetchAdminData().then(({ rows, historyRows, nextCycles, nextRoles, nextActiveAccounts, nextAccountTransactions }) => {
+    return fetchAdminData().then(({ rows, historyRows, nextCycles, nextRoles, nextAllAccounts, nextActiveAccounts, nextAccountTransactions }) => {
       if (!isCurrent()) return;
       setErrorMessage(null);
       setPendingRows(rows.filter((row) => row.transaction.status === "submitted"));
       setApprovedRows(rows.filter((row) => row.transaction.status === "approved" && !row.transaction.is_house_card));
       setHistoryRows(historyRows);
       setCycles(nextCycles);
+      setAllAccounts(nextAllAccounts);
       setRoles(nextRoles);
       setActiveAccounts(nextActiveAccounts);
       setActiveAccountTransactions(nextAccountTransactions);
@@ -319,9 +310,9 @@ export default function BudgetAdminPage({
       setActiveAccountTransactions([]);
       setErrorMessage(`Could not load budget admin data: ${message}`);
     }).finally(() => {
-      if (isCurrent()) setLoadedMode(mode);
+      if (isCurrent()) { setLoadedMode(mode); setLoadedCycleId(selectedCycleId); }
     });
-  }, [mode, showHistory]);
+  }, [mode, showHistory, selectedCycleId]);
 
   useEffect(() => {
     if (rolesLoading || !hasBudgetAccess) {
@@ -391,15 +382,7 @@ export default function BudgetAdminPage({
       return;
     }
 
-    if (!window.confirm("Deny this pending expense request? The request will be removed from the transaction records.")) {
-      return;
-    }
-
-    void runAction(
-      `deny-${transaction.id}`,
-      () => denyBudgetTransaction(transaction),
-      "Expense request denied and removed."
-    );
+    setExpenseDecision({ action: "deny", transaction });
   }
 
   function markReimbursed(transaction: BudgetTransaction) {
@@ -414,13 +397,13 @@ export default function BudgetAdminPage({
     setExpenseDecision({ action: "void", transaction });
   }
 
-  function confirmExpenseDecision(reason: string) {
+  function confirmExpenseDecision(reason: string, budgetAccountId: string | null, reportingYear: number) {
     if (!expenseDecision) return;
     const { action, transaction } = expenseDecision;
     setExpenseDecision(null);
     void runAction(`${action}-${transaction.id}`,
-      () => action === "approve" ? approveBudgetTransaction(transaction) : voidBudgetTransaction(transaction, reason),
-      action === "approve" ? "Expense request approved." : "Expense voided and retained in history.");
+      () => action === "approve" ? approveBudgetTransaction(transaction, budgetAccountId, reportingYear) : action === "deny" ? denyBudgetTransaction(transaction, reason) : voidBudgetTransaction(transaction, reason),
+      action === "approve" ? "Expense request approved." : action === "deny" ? "Expense denied and retained in history." : "Expense voided and retained in history.");
   }
 
   function handleCreateCycle() {
@@ -441,20 +424,13 @@ export default function BudgetAdminPage({
       "create-cycle",
       async () => {
         await createBudgetCycle({
-          name: cycleDraft.name.trim(),
-          start_date: cycleDraft.startDate,
-          end_date: cycleDraft.endDate,
-          is_active: cycleDraft.isActive,
+          year: Number(cycleDraft.year),
           created_by: userId,
         });
         setCycleDraft(emptyCycleDraft);
       },
       "Budget cycle created."
     );
-  }
-
-  function handleSetActiveCycle(cycleId: string) {
-    void runAction("set-active-cycle", () => setActiveBudgetCycle(cycleId), "Active budget cycle updated.");
   }
 
   function handleCreateAccount() {
@@ -464,7 +440,7 @@ export default function BudgetAdminPage({
       return;
     }
 
-    if (!activeCycle) {
+    if (!activeCycle || activeCycle.year === null) {
       setErrorMessage("No active budget cycle is available.");
       return;
     }
@@ -575,6 +551,15 @@ export default function BudgetAdminPage({
     return <Navigate to="/app/tools" replace />;
   }
 
+  if (isPhone && (mode === "cycles" || mode === "allocations")) {
+    return <Card className="budget-page finance-desktop-message">
+      <PageHeader title={modeHeader.title} bordered />
+      <p>Open the portal on a desktop or larger screen to manage annual budgets and allocations.</p>
+      <p>Expense review, reimbursement payouts, and member payment records are available on your phone.</p>
+      <Button to={returnPath} variant="outline-secondary">Treasurer Tools</Button>
+    </Card>;
+  }
+
   if (loading) {
     return (
       <Card className="budget-page">
@@ -598,11 +583,13 @@ export default function BudgetAdminPage({
 
       {errorMessage && <div className="alert alert-danger budget-alert">{errorMessage}</div>}
       {successMessage && <div className="alert alert-success budget-alert">{successMessage}</div>}
+      {isPhone && selected && <div className="finance-detail-toolbar"><Button variant="ghost" disabled={savingKey !== null} onClick={() => { setEditingExpense(null); navigation.close(); }}>← Back to expenses</Button></div>}
       {expenseDecision && <ExpenseDecisionDialog key={`${expenseDecision.action}-${expenseDecision.transaction.id}`}
         transaction={expenseDecision.transaction} action={expenseDecision.action}
+        accounts={allAccounts} cycles={cycles} roles={roles}
         onCancel={() => setExpenseDecision(null)} onConfirm={confirmExpenseDecision} />}
 
-      {showMetrics && (
+      {showMetrics && (!isPhone || !selected) && (
         <BudgetAdminMetrics pendingCount={pendingRows.length} pendingTotal={totals.pending} approvedCount={approvedRows.length} approvedTotal={totals.approved} />
       )}
 
@@ -618,6 +605,10 @@ export default function BudgetAdminPage({
           rows={pendingRows}
           roles={roles}
           savingKey={savingKey}
+          isPhone={isPhone}
+          selectedId={selected}
+          onSelect={navigation.open}
+          hideDetail={isPhone && editingExpense !== null}
           actions={(transaction) => (
             <>
               <Button size="sm" variant="outline-secondary" disabled={savingKey !== null || editingExpense !== null} onClick={() => setEditingExpense(transaction)}>Edit</Button>
@@ -653,6 +644,9 @@ export default function BudgetAdminPage({
           rows={approvedRows}
           roles={roles}
           savingKey={savingKey}
+          isPhone={isPhone}
+          selectedId={selected}
+          onSelect={navigation.open}
           actions={(transaction) => (
             <Button
               type="button"
@@ -668,31 +662,50 @@ export default function BudgetAdminPage({
       )}
 
       {showHistory && (
+        <>
+        {(!isPhone || !selected) && <><Select label="Expense reporting year" value={historyYear} onChange={event => setHistoryYear(event.target.value)}>
+          <option value="all">All years</option>{[...new Set(historyRows.map(row => row.transaction.reporting_year))].sort((a,b) => b-a).map(year => <option key={year} value={year}>{year}</option>)}
+        </Select>
+        <div className="budget-summary-grid">
+          <MetricCard label="Recorded spending" value={formatMoney(recordedSpend.reduce((sum,row) => sum + Math.round(row.transaction.amount * 100), 0) / 100)} />
+          <MetricCard label="Unbudgeted spending" value={formatMoney(recordedSpend.filter(row => !row.transaction.budget_account_id).reduce((sum,row) => sum + Math.round(row.transaction.amount * 100), 0) / 100)} />
+        </div></>}
         <BudgetRequestSection
           title="Saved Expenses"
-          description="Approved and voided expenses stay in history. Voids do not count toward spending. Reimbursed expenses are locked."
+          description="Approved, reimbursed, denied, and voided requests stay in history. Denials and voids do not count toward spending."
           emptyText="No approved expenses yet."
-          rows={historyRows}
+          rows={isPhone && selected ? historyRows : visibleHistoryRows}
           roles={roles}
           savingKey={savingKey}
+          isPhone={isPhone}
+          selectedId={selected}
+          onSelect={navigation.open}
           actions={(transaction) => transaction.status === "approved" ?
             <Button size="sm" variant="danger" disabled={savingKey !== null} loading={savingKey === `void-${transaction.id}`} onClick={() => voidExpense(transaction)}>Void expense</Button> : null}
         />
+        </>
       )}
 
-      {showCycles && (
+      {isPhone && selected && !detailRows.some(row => row.transaction.id === selected) && <EmptyState compact
+        title="This expense is no longer in this queue." description="Return to the list to see the latest requests and payouts." />}
+
+      {showCycles && !isPhone && (
         <BudgetCyclesSection
           cycles={cycles}
           draft={cycleDraft}
           savingKey={savingKey}
           onDraftChange={setCycleDraft}
           onCreate={handleCreateCycle}
-          onSetActive={handleSetActiveCycle}
         />
       )}
 
-      {showAllocations && (
+      {showAllocations && !isPhone && (
         <>
+          <Select label="Budget year or historical period" value={selectedCycleId} onChange={event => { setSelectedCycleId(event.target.value); cancelEditingAccount(); }}>
+            <option value="">Current year ({getBudgetYear()})</option>
+            {cycles.map(cycle => <option key={cycle.id} value={cycle.id}>{cycle.name}{cycle.year === null ? " (historical period)" : ""}</option>)}
+          </Select>
+          {activeCycle?.year === null && <p className="alert alert-info">This legacy period is preserved as history. New allocations use annual budgets.</p>}
           <ActiveCycleAccountsSection
             activeCycle={activeCycle}
             accounts={activeAccounts}
@@ -708,7 +721,7 @@ export default function BudgetAdminPage({
             onDelete={handleDeleteAccount}
           />
 
-          <CreateBudgetAccountSection
+          {activeCycle?.year !== null && <CreateBudgetAccountSection
             activeCycle={activeCycle}
             roles={roles}
             availableRoles={availableRoles}
@@ -716,7 +729,7 @@ export default function BudgetAdminPage({
             savingKey={savingKey}
             onDraftChange={setAccountDraft}
             onCreate={handleCreateAccount}
-          />
+          />}
         </>
       )}
     </Card>
@@ -755,6 +768,10 @@ function BudgetRequestSection({
   roles,
   savingKey,
   actions,
+  isPhone = false,
+  selectedId = null,
+  onSelect,
+  hideDetail = false,
 }: {
   title: string;
   description?: string;
@@ -763,22 +780,33 @@ function BudgetRequestSection({
   roles: BudgetRole[];
   savingKey: string | null;
   actions?: (transaction: BudgetTransaction) => ReactNode;
+  isPhone?: boolean;
+  selectedId?: string | null;
+  onSelect?: (id: string) => void;
+  hideDetail?: boolean;
 }) {
+  const visibleRows = isPhone && selectedId ? rows.filter(row => row.transaction.id === selectedId) : rows;
+  if (hideDetail || (isPhone && selectedId && !visibleRows.length)) return null;
   return (
     <section className="budget-admin-section">
-      <SectionHeader title={title} description={description} size="md" />
+      {(!isPhone || !selectedId) && <SectionHeader title={title} description={description} size="md" />}
 
-      {rows.length === 0 ? (
+      {visibleRows.length === 0 ? (
         <EmptyState compact title={emptyText} />
       ) : (
         <div className="budget-admin-list">
-          {rows.map(({ transaction, account, cycle, submitter, voider }) => (
+          {visibleRows.map(({ transaction, account, cycle, submitter, voider }) => (
             <Card
               key={transaction.id}
               variant="flat"
               padding="md"
               className={`budget-request-card${transaction.status === "submitted" ? " budget-request-card--pending" : ""}`}
             >
+              {isPhone && !selectedId ? <button type="button" className="finance-list-button" aria-label={`Review expense ${transaction.vendor ?? "request"}`} onClick={() => onSelect?.(transaction.id)}>
+                <span className="finance-list-title">{transaction.vendor ?? "Expense request"}<strong>{formatMoney(transaction.amount)}</strong></span>
+                <span>{submitter?.name ?? submitter?.email ?? "Unknown submitter"}</span>
+                <span className="finance-list-meta"><BudgetStatusBadge status={transaction.status} />{transaction.is_house_card && <Badge variant="neutral">House Card</Badge>}<span>{formatDate(transaction.transaction_date)}</span></span>
+              </button> : <>
               <div className="budget-request-main">
                 <div>
                   <div className="budget-request-amount">{formatMoney(transaction.amount)}</div>
@@ -804,7 +832,7 @@ function BudgetRequestSection({
                 </div>
                 <div>
                   <dt>Budget cycle</dt>
-                  <dd>{cycle?.name ?? account?.cycle_id ?? "Unknown cycle"}</dd>
+                  <dd>{cycle?.name ?? `Reporting year ${transaction.reporting_year}`}</dd>
                 </div>
                 <div>
                   <dt>Submitted by</dt>
@@ -835,6 +863,9 @@ function BudgetRequestSection({
               {transaction.void_reason && <div className="alert alert-secondary mb-0">
                 Voided {formatDate(transaction.voided_at, true)} by {voider?.name ?? voider?.email ?? "a budget manager"}: {transaction.void_reason}
               </div>}
+              {transaction.budget_suggestion && <p>Related budget or purpose: {transaction.budget_suggestion}</p>}
+              {transaction.denial_reason && <p className="alert alert-secondary mb-0">Denial reason: {transaction.denial_reason}</p>}
+              {transaction.reimbursed_at && <p>Reimbursement recorded {formatDate(transaction.reimbursed_at, true)}.</p>}
 
               {actions && (
                 <div className="budget-request-actions">
@@ -842,6 +873,7 @@ function BudgetRequestSection({
                   {actions(transaction)}
                 </div>
               )}
+              </>}
             </Card>
           ))}
         </div>
@@ -850,119 +882,26 @@ function BudgetRequestSection({
   );
 }
 
-function BudgetCyclesSection({
-  cycles,
-  draft,
-  savingKey,
-  onDraftChange,
-  onCreate,
-  onSetActive,
-}: {
-  cycles: BudgetCycle[];
-  draft: CycleDraft;
-  savingKey: string | null;
-  onDraftChange: (draft: CycleDraft) => void;
-  onCreate: () => void;
-  onSetActive: (cycleId: string) => void;
+function BudgetCyclesSection({ cycles, draft, savingKey, onDraftChange, onCreate }: {
+  cycles: BudgetCycle[]; draft: CycleDraft; savingKey: string | null;
+  onDraftChange: (draft: CycleDraft) => void; onCreate: () => void;
 }) {
-  return (
-    <section className="budget-admin-section">
-      <SectionHeader title="Budget Cycles" size="md" />
-
-      <Card variant="flat" padding="md" className="budget-management-form">
-        <div className="budget-form-grid">
-          <Input
-            id="cycleName"
-            label="Name"
-            value={draft.name}
-            onChange={(event) => onDraftChange({ ...draft, name: event.target.value })}
-            disabled={savingKey === "create-cycle"}
-          />
-          <Input
-            id="cycleStart"
-            label="Start date"
-            type="date"
-            value={draft.startDate}
-            onChange={(event) => onDraftChange({ ...draft, startDate: event.target.value })}
-            disabled={savingKey === "create-cycle"}
-          />
-          <Input
-            id="cycleEnd"
-            label="End date"
-            type="date"
-            value={draft.endDate}
-            onChange={(event) => onDraftChange({ ...draft, endDate: event.target.value })}
-            disabled={savingKey === "create-cycle"}
-          />
-          <label className="budget-checkbox-option">
-            <input
-              type="checkbox"
-              checked={draft.isActive}
-              onChange={(event) => onDraftChange({ ...draft, isActive: event.target.checked })}
-              disabled={savingKey === "create-cycle"}
-            />
-            Set active immediately
-          </label>
-        </div>
-        <Button
-          type="button"
-          onClick={onCreate}
-          loading={savingKey === "create-cycle"}
-          disabled={savingKey === "create-cycle"}
-        >
-          {savingKey === "create-cycle" ? "Creating..." : "Create cycle"}
-        </Button>
-      </Card>
-
-      {cycles.length === 0 ? (
-        <EmptyState compact title="No budget cycles are available." />
-      ) : (
-        <Table minWidth={720} className="budget-table-wrap">
-          <TableHead>
-            <TableRow>
-              <TableHeaderCell>Name</TableHeaderCell>
-              <TableHeaderCell>Start</TableHeaderCell>
-              <TableHeaderCell>End</TableHeaderCell>
-              <TableHeaderCell>Status</TableHeaderCell>
-              <TableHeaderCell>Actions</TableHeaderCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {cycles.map((cycle) => (
-              <TableRow key={cycle.id}>
-                <TableCell>
-                  <strong>{cycle.name ?? "Untitled cycle"}</strong>
-                </TableCell>
-                <TableCell>{cycle.start_date ?? "No start date"}</TableCell>
-                <TableCell>{cycle.end_date ?? "No end date"}</TableCell>
-                <TableCell>
-                  {cycle.is_active ? (
-                    <Badge variant="active">Active</Badge>
-                  ) : (
-                    <Badge variant="neutral">Inactive</Badge>
-                  )}
-                </TableCell>
-                <TableCell>
-                  {!cycle.is_active && (
-                    <Button
-                      type="button"
-                      variant="outline-secondary"
-                      size="sm"
-                      loading={savingKey === "set-active-cycle"}
-                      disabled={savingKey === "set-active-cycle"}
-                      onClick={() => onSetActive(cycle.id)}
-                    >
-                      Set Active
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-    </section>
-  );
+  return <section className="budget-admin-section">
+    <SectionHeader title="Annual budgets" description="January 1 through December 31. The current calendar year is active automatically; balances do not roll over." />
+    <Card variant="flat" padding="md" className="budget-management-form">
+      <Input label="Calendar year" type="number" min="2000" max="9999" step="1" value={draft.year}
+        disabled={savingKey !== null} onChange={event => onDraftChange({ year: event.target.value })} />
+      <Button onClick={onCreate} loading={savingKey === "create-cycle"} disabled={savingKey !== null}>Set up annual budget</Button>
+    </Card>
+    {!cycles.some(cycle => cycle.year === getBudgetYear()) && <EmptyState compact title="This year's budget is not set up."
+      description="Set up the annual period and allocations. Members can still submit reimbursements without a tracked budget." />}
+    <Table minWidth={600}><TableHead><TableRow>
+      <TableHeaderCell>Period</TableHeaderCell><TableHeaderCell>Dates</TableHeaderCell><TableHeaderCell>Status</TableHeaderCell>
+    </TableRow></TableHead><TableBody>{cycles.map(cycle => <TableRow key={cycle.id}>
+      <TableCell>{cycle.name}</TableCell><TableCell>{cycle.start_date} to {cycle.end_date}</TableCell>
+      <TableCell><Badge variant={cycle.is_active ? "active" : "neutral"}>{cycle.year === null ? "Historical period" : cycle.is_active ? "Current year" : cycle.year > getBudgetYear() ? "Future year" : "Prior year"}</Badge></TableCell>
+    </TableRow>)}</TableBody></Table>
+  </section>;
 }
 
 function ActiveCycleAccountsSection({
@@ -1081,7 +1020,7 @@ function ActiveCycleAccountsSection({
                       </div>
                     ) : (
                       <div className="budget-row-actions">
-                        <Button type="button" size="sm" variant="outline-secondary" onClick={() => onStartEdit(account)}>
+                        <Button type="button" size="sm" variant="outline-secondary" disabled={activeCycle?.year === null} onClick={() => onStartEdit(account)}>
                           Edit
                         </Button>
                         <Button
@@ -1089,7 +1028,7 @@ function ActiveCycleAccountsSection({
                           size="sm"
                           variant="danger"
                           onClick={() => onDelete(account)}
-                          disabled={transactionCount > 0 || savingKey === `delete-account-${account.id}`}
+                          disabled={activeCycle?.year === null || transactionCount > 0 || savingKey === `delete-account-${account.id}`}
                           title={transactionCount > 0 ? "Cannot delete budget accounts with transactions." : undefined}
                         >
                           Delete

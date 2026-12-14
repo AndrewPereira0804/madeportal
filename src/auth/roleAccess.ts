@@ -384,6 +384,11 @@ export function canManageBudgets(roles: string[]) {
   return hasAnyRole(roleSet, budgetManagerRoleSlugs);
 }
 
+export function canManageMemberFinances(roles: string[]) {
+  const roleSet = normalizeRoleSet(roles);
+  return roleSet.has("treasurer") || roleSet.has("admin");
+}
+
 export function getBudgetAccountRoleSlugs(roles: string[]) {
   const roleSet = normalizeRoleSet(roles);
   return [...budgetAccountRoleSlugs].filter((roleSlug) => roleSet.has(roleSlug));

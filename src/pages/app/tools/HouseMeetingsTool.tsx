@@ -9,6 +9,7 @@ import {
 } from "../../../auth/roleAccess";
 import useRoles from "../../../auth/useRoles";
 import EventTagBadges from "../../../components/events/EventTagBadges";
+import EventDateTimeFields from "../../../components/events/EventDateTimeFields";
 import {
   Badge,
   Button,
@@ -41,7 +42,7 @@ import {
 import {
   compareEventDateTimes,
   formatEventDateTime,
-  isEventEndAfterStart,
+  getEventDateTimeRangeError,
   toEventDateTimeInputValue,
   toEventTimestamp,
 } from "../../../lib/eventDateTime";
@@ -60,6 +61,7 @@ type HouseMeetingEventRow = {
   event_type: "house_meeting";
   start: string;
   end: string;
+  is_mandatory: boolean;
   created_by: string;
   visible_to_alum: boolean;
   visible_to_neophyte: boolean;
@@ -71,6 +73,7 @@ type HouseMeetingDraft = {
   description: string;
   start: string;
   end: string;
+  is_mandatory: boolean;
 };
 
 type RequiredMemberRoleRow = {
@@ -86,7 +89,7 @@ type HouseMeetingsToolProps = {
 };
 
 const houseMeetingEventSelect =
-  "id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte";
+  "id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, is_mandatory";
 
 const attendanceSelect =
   "id, event_id, member_id, status, notes, recorded_by, recorded_at, created_at, updated_at";
@@ -96,6 +99,7 @@ const emptyDraft: HouseMeetingDraft = {
   description: "",
   start: "",
   end: "",
+  is_mandatory: false,
 };
 
 function dbError(action: string, message: string) {
@@ -503,6 +507,7 @@ export default function HouseMeetingsTool({
       description: meeting.description ?? "",
       start: toEventDateTimeInputValue(meeting.start),
       end: toEventDateTimeInputValue(meeting.end),
+      is_mandatory: meeting.is_mandatory,
     });
   }
 
@@ -523,8 +528,9 @@ export default function HouseMeetingsTool({
       return;
     }
 
-    if (!isEventEndAfterStart(draft.start, draft.end)) {
-      setErrorMessage("End date/time must be after start date/time.");
+    const dateTimeError = getEventDateTimeRangeError(draft.start, draft.end);
+    if (dateTimeError) {
+      setErrorMessage(dateTimeError);
       return;
     }
 
@@ -538,6 +544,7 @@ export default function HouseMeetingsTool({
       event_tags: ["house_meeting"],
       start: toEventTimestamp(draft.start),
       end: toEventTimestamp(draft.end),
+      is_mandatory: draft.is_mandatory,
       visible_to_alum: false,
       visible_to_neophyte: true,
     };
@@ -812,18 +819,14 @@ export default function HouseMeetingsTool({
             onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))}
             rows={3}
           />
-          <Input
-            label="Start"
-            type="datetime-local"
-            value={draft.start}
-            onChange={(event) => setDraft((current) => ({ ...current, start: event.target.value }))}
-          />
-          <Input
-            label="End"
-            type="datetime-local"
-            value={draft.end}
-            onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))}
-          />
+          <EventDateTimeFields start={draft.start} end={draft.end} disabled={saving}
+            onStartChange={value => setDraft(current => ({ ...current, start: value }))}
+            onEndChange={value => setDraft(current => ({ ...current, end: value }))} />
+          <label className="form-check budget-form-full">
+            <input className="form-check-input" type="checkbox" checked={draft.is_mandatory} disabled={saving}
+              onChange={event => setDraft(current => ({ ...current, is_mandatory: event.target.checked }))} />
+            <span className="form-check-label">Mandatory event</span>
+          </label>
         </div>
 
         <div className="d-flex gap-2 mt-3 flex-wrap">
@@ -859,7 +862,7 @@ export default function HouseMeetingsTool({
               <article key={meeting.id} className="party-event-card house-meeting-card">
                 <div className="party-event-summary">
                   <div>
-                    <EventTagBadges eventTags={meeting.event_tags} eventType="house_meeting" />
+                    <EventTagBadges isMandatory={meeting.is_mandatory} eventTags={meeting.event_tags} eventType="house_meeting" />
                     <h3>{meeting.title}</h3>
                     <p>{formatEventDateTime(meeting.start)} to {formatEventDateTime(meeting.end)}</p>
                   </div>

@@ -1,10 +1,12 @@
 import { Navigate } from "react-router-dom";
-import { canManageBudgets } from "../../../auth/roleAccess";
+import { canManageBudgets, canManageMemberFinances } from "../../../auth/roleAccess";
+import PaymentRequestsPanel from "../../../components/budget/PaymentRequestsPanel";
 import useRoles from "../../../auth/useRoles";
 import { ActionCard, Button, Card, EmptyState, PageHeader, SectionHeader } from "../../../components/ui";
 import BudgetAdminPage, { type BudgetAdminMode } from "../../BudgetAdminPage";
 import BudgetAccountPage from "../../budget/BudgetAccountPage";
 import BudgetPage from "../../budget/BudgetPage";
+import { usePhoneLayout } from "../../../lib/usePhoneLayout";
 
 type TreasurerBudgetToolsProps = {
   toolPath: string;
@@ -39,8 +41,8 @@ const budgetTools = [
   },
   {
     path: "cycles",
-    title: "Budget cycles",
-    description: "Create budget cycles and set the active budget period.",
+    title: "Annual budgets",
+    description: "Set up one budget period per calendar year and review historical periods.",
     meta: "Cycles",
   },
   {
@@ -49,6 +51,7 @@ const budgetTools = [
     description: "Create, edit, and review chair budget accounts for the active cycle.",
     meta: "Accounts",
   },
+  { path: "payments", title: "Brother payment requests", description: "Request dues, fines, and other payments; record partial and full payments.", meta: "Collections" },
 ];
 
 function normalizeToolPath(toolPath: string) {
@@ -71,6 +74,7 @@ function getAdminMode(toolPath: string): BudgetAdminMode | null {
 
 export default function TreasurerBudgetTools({ toolPath }: TreasurerBudgetToolsProps) {
   const { roles, loading: rolesLoading } = useRoles();
+  const isPhone = usePhoneLayout();
   const normalizedToolPath = normalizeToolPath(toolPath);
   const accountDetailMatch = normalizedToolPath.match(/^accounts\/([^/]+)$/);
 
@@ -112,11 +116,11 @@ export default function TreasurerBudgetTools({ toolPath }: TreasurerBudgetToolsP
 
         <SectionHeader
           title="Budget tools"
-          description={`${budgetTools.length} budget workflow${budgetTools.length === 1 ? "" : "s"} available.`}
+          description="Expenses, reimbursements, annual budgets, and member payments."
         />
 
         <div className="action-card-grid tools-grid">
-          {budgetTools.map((tool) => (
+          {budgetTools.filter(tool => (tool.path !== "payments" || canManageMemberFinances(roles)) && (!isPhone || (tool.path !== "cycles" && tool.path !== "allocations"))).map((tool) => (
             <ActionCard
               key={tool.path}
               to={`${treasurerToolBasePath}/${tool.path}`}
@@ -127,6 +131,7 @@ export default function TreasurerBudgetTools({ toolPath }: TreasurerBudgetToolsP
             />
           ))}
         </div>
+        {isPhone && <p className="finance-desktop-message">Annual budget setup and allocations are available on desktop or a larger screen.</p>}
       </Card>
     );
   }
@@ -139,6 +144,12 @@ export default function TreasurerBudgetTools({ toolPath }: TreasurerBudgetToolsP
         adminPath={treasurerToolBasePath}
       />
     );
+  }
+
+  if (normalizedToolPath === "payments") {
+    if (!canManageMemberFinances(roles)) return <Navigate to={treasurerToolBasePath} replace />;
+    return <Card className="budget-page"><PageHeader title="Brother Payment Requests" subtitle="Request and track dues, fines, and other payments." bordered
+      actions={<Button to={treasurerToolBasePath} variant="outline-secondary">Treasurer Tools</Button>} /><PaymentRequestsPanel manage /></Card>;
   }
 
   const adminMode = getAdminMode(normalizedToolPath);

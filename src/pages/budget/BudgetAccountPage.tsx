@@ -12,7 +12,7 @@ import BudgetTransactionTable from "../../components/budget/BudgetTransactionTab
 import SubmitExpenseForm from "../../components/budget/SubmitExpenseForm";
 import { Button, Card, EmptyState, PageHeader, SectionHeader } from "../../components/ui";
 import { calculateBudgetSummary, type BudgetAccount, type BudgetTransaction } from "../../lib/budget";
-import { denyBudgetTransaction, getBudgetAccount, getTransactionsForAccount } from "../../lib/budgetQueries";
+import { deleteSubmittedBudgetTransaction, getBudgetAccount, getTransactionsForAccount } from "../../lib/budgetQueries";
 
 type BudgetAccountPageProps = {
   accountIdOverride?: string;
@@ -105,7 +105,7 @@ export default function BudgetAccountPage({
     if (!window.confirm(`Delete this submitted expense for ${transaction.vendor ?? "this vendor"}?`)) return;
     setSavingExpense(true);
     setExpenseError(null);
-    try { await denyBudgetTransaction(transaction); await refreshTransactions(); }
+    try { await deleteSubmittedBudgetTransaction(transaction); await refreshTransactions(); }
     catch (error) { setExpenseError(error instanceof Error ? error.message : "Could not delete expense."); }
     finally { setSavingExpense(false); }
   }

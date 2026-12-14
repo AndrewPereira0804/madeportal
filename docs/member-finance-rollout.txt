@@ -1,0 +1,85 @@
+MEMBER FINANCES — V1.2 IMPLEMENTATION
+
+Scope
+My Finances is available to active brothers, neophytes, and alumni. Personal
+reimbursements may have no tracked budget. Existing budget managers approve,
+deny with retained reasons, assign budgets at approval, record payout, and void
+approved expenses. House Card expenses still require an authorized budget and
+never enter the payout queue. Approval freezes financial details.
+
+Treasurer/admin collections use separate member_payment_requests/member_payments
+records. Members see their own balances. Dues/fines/other requests support manual
+partial payments, idempotent retries, serialized overpayment protection, recorded
+payment corrections, and cancellation when no valid payments remain. An unpaid
+charge can be corrected by cancelling and reissuing it. No payment processing,
+refund processing, automatic late fees, or reimbursement offsets are performed.
+
+Annual budgets
+Current year is derived in America/New_York; legacy is_active is ignored by the
+frontend. A unique year identifies each annual period. Managers set up allocations
+for any annual year without activating it. Missing current-year setup does not
+block reimbursement submission or fall back to a prior period. Prior years can
+receive late expenses. Remaining money is not automatically rolled forward.
+
+Migration
+supabase/migrations/20261025205337_member_finance_workflows.sql
+
+The migration preserves IDs, original dates, allocations, transactions, and
+payment status. An existing exact January–December period receives an annual year
+only if that year is unambiguous. Other periods retain year=NULL and appear as
+historical periods. Their allocation structure cannot be edited through the app;
+existing expense review and late budget assignment remain available. Do not merge
+old balances or reassign old expenses without a separately reviewed mapping.
+
+Expense reporting_year comes from an unambiguous annual budget, otherwise from
+the transaction date. Unbudgeted expenses also retain their own reporting year.
+Existing denied requests that were physically deleted cannot be recovered by
+this migration. Earlier payout attribution remains unknown; new payouts receive
+server-generated attribution and time.
+
+Row policies, checked private write functions, column grants, lifecycle guards,
+and append-only finance activity protect the records. Public payment RPCs run as
+the caller; their private implementations validate active treasurer/admin roles.
+No privileged function is newly exposed in the public API schema.
+
+Local validation
+npm run test:finance
+npm run lint
+npm run build
+npm run test:e2e:types
+npm run test:env:guards
+npm run test:env:reset
+npm run test:rls
+npm run test:env:verify
+npm run test:e2e
+
+The local test stack uses only fictional accounts, local Docker, and loopback
+ports. schema-baseline.json includes the intentionally reviewed finance changes.
+The SQL migration test exercises the real backfill statements against temporary
+populated tables and rolls back. Browser tests use real password logins and the
+local Auth/REST services. The demo reset includes the new child tables before
+profiles and seeds an annual period.
+
+Validated locally on 2026-10-25: 151 permission/lifecycle/backfill checks, 29 Chromium
+browser workflows, three accounting/year-rollover checks, five environment guards,
+lint, build, browser type checks, and final schema/grant/fixture cleanup all passed.
+Advisors reported no security errors; pre-existing overlapping-policy performance
+warnings and the existing frontend bundle-size warning remain.
+
+Hosted rollout remains a separate step
+No hosted project, real account, or deployment was changed by implementation.
+Inspect the target's schema and existing migration-history differences before
+applying the new migration; do not replay old migrations under new version IDs.
+Back up and compare period counts, expense counts, allocations, and spending
+totals before and after. Enable the compatible frontend before accepting the
+first unbudgeted expense. Old clients require budget links and use deletion for
+denials, so retire stale sessions/tabs as part of the coordinated release.
+
+After nullable-budget records exist, reverting to v1.1 frontend code is not a
+safe rollback. Preserve records and keep a compatible finance reader while
+disabling new mutations if a release needs to be rolled back. Do not delete or
+reassign financial records merely to make an older frontend work.
+
+The remaining v1.2 calendar features were implemented locally on 2026-12-14:
+mandatory flags, shared date/time controls, dashboard week view, and .ics export.
+See docs/calendar-v1.2-rollout.txt for scope, migration, and validation limits.

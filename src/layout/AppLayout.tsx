@@ -1,30 +1,32 @@
-import { Outlet, useNavigate } from "react-router-dom";
+import { useLayoutEffect, useRef } from "react";
+import { Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useAuth } from "../auth/authContext";
 import {
-  canAccessAllChairTools,
-  canAccessChairTool,
   canAccessManagement,
-  getChairRoleSlugs,
 } from "../auth/roleAccess";
 import useRoles from "../auth/useRoles";
-import { AppShell, type AppShellNavItem } from "../components/ui";
-
-const baseNavItems: AppShellNavItem[] = [
-  { to: "/app", label: "Dashboard", description: "Overview", end: true },
-  { to: "/app/scheduling", label: "Calendar", description: "Events" },
-  { to: "/app/announcements", label: "Announcements", description: "Posts" },
-  { to: "/app/directory", label: "Directory", description: "Members" },
-  { to: "/app/account", label: "Account", description: "Profile" },
-];
-
-function getChairToolsPath(chairRoleSlugs: string[]) {
-  return chairRoleSlugs.length === 1 ? `/app/tools/${chairRoleSlugs[0]}` : "/app/tools";
-}
+import { AppShell } from "../components/ui";
+import DesktopToolNotice from "../components/ui/DesktopToolNotice";
+import { getPortalNavigation } from "../lib/portalNavigation";
+import { usePhoneLayout } from "../lib/usePhoneLayout";
 
 export default function AppLayout() {
   const { roles } = useRoles();
   const { signOut } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { pathname } = location;
+  const navigation = useNavigationType();
+  const scrollPositions = useRef(new Map<string, number>());
+  const phone = usePhoneLayout();
+
+  useLayoutEffect(() => {
+    const positions = scrollPositions.current;
+    const previous = history.scrollRestoration;
+    history.scrollRestoration = "manual";
+    window.scrollTo({ top: navigation === "POP" ? positions.get(location.key) ?? 0 : 0, behavior: "instant" });
+    return () => { positions.set(location.key, window.scrollY); history.scrollRestoration = previous; };
+  }, [location.key, navigation]);
 
   async function handleLogout() {
     await signOut();
@@ -32,28 +34,13 @@ export default function AppLayout() {
   }
 
   const roleLabel = roles.length > 0 ? roles.join(", ") : "member";
-  const canOpenAllChairTools = canAccessAllChairTools(roles);
-  const accessibleChairRoleSlugs = getChairRoleSlugs(roles).filter((roleSlug) =>
-    canAccessChairTool(roles, roleSlug)
-  );
-  const chairToolsNavItem: AppShellNavItem | null =
-    canOpenAllChairTools || accessibleChairRoleSlugs.length > 0
-      ? {
-          to: canOpenAllChairTools ? "/app/tools" : getChairToolsPath(accessibleChairRoleSlugs),
-          label: "Tools",
-          description: canOpenAllChairTools ? "All chairs" : "Chair",
-        }
-      : null;
-  const navItems = [
-    ...baseNavItems.slice(0, 2),
-    ...(chairToolsNavItem ? [chairToolsNavItem] : []),
-    ...baseNavItems.slice(2),
-    ...(canAccessManagement(roles) ? [{ to: "/app/manage", label: "Management", description: "Chapter" }] : []),
-  ];
+  const navItems = getPortalNavigation(roles);
+  const desktopTitle = phone && pathname.startsWith("/app/manage") && canAccessManagement(roles)
+    ? "Chapter management" : phone && pathname === "/app/system-admin" && roles.includes("admin") ? "System settings" : null;
 
   return (
     <AppShell navItems={navItems} roleLabel={roleLabel} onLogout={handleLogout}>
-      <Outlet />
+      {desktopTitle ? <DesktopToolNotice title={desktopTitle} /> : <Outlet />}
     </AppShell>
   );
 }

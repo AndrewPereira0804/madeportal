@@ -16,6 +16,8 @@
     "dev:test": "node scripts/test-env.mjs app",
     "test:env:guards": "node --test scripts/test-env-guard.test.mjs",
     "test:rls": "node --test --test-concurrency=1 testing/rls/*.test.mjs",
+    "test:finance": "node --experimental-strip-types --test testing/finance-helpers.test.mjs",
+    "test:calendar": "node --experimental-strip-types --test testing/calendar-week.test.mjs testing/event-datetime.test.mjs testing/calendar-export.test.mjs testing/schema-additions.test.mjs",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:report": "playwright show-report",

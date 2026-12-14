@@ -464,13 +464,17 @@ test('application permissions through the real local Supabase API', async t => {
       for (const key of outsiders) await hidden(a[key], 'budget_cycles');
     });
     for (const key of ['admin', 'president', 'treasurer']) {
-      await t.test(`budgets: ${key} manages empty cycles and accounts`, async () => {
-        const cycle = await make('budget_cycles', { name: tag, start_date: '2027-01-01', end_date: '2027-12-31', created_by: u[key].id }, a[key]);
+      await t.test(`budgets: ${key} sets up annual periods and manages their accounts`, async () => {
+        const year = 2040 + ['admin','president','treasurer'].indexOf(key);
+        const cycle = await make('budget_cycles', { year, name: tag, start_date: `${year}-02-01`, end_date: `${year}-03-01`, created_by: u[key].id }, a[key]);
+        assert.equal(cycle.name, String(year));
+        assert.equal(cycle.start_date, `${year}-01-01`);
+        assert.equal(cycle.end_date, `${year}-12-31`);
         const account = await make('budget_accounts', { cycle_id: cycle.id, role_slug: 'pr', allocated_amount: 500, created_by: u[key].id }, a[key]);
         await changed(a[key], 'budget_accounts', { id: account.id }, { allocated_amount: 600 });
-        await changed(a[key], 'budget_cycles', { id: cycle.id }, { name: `${tag} revised` });
+        await deniedChange(a[key], 'budget_cycles', { id: cycle.id }, { name: `${tag} revised` });
         await removed(a[key], 'budget_accounts', { id: account.id });
-        await removed(a[key], 'budget_cycles', { id: cycle.id });
+        await deniedChange(a[key], 'budget_cycles', { id: cycle.id });
       });
     }
     await t.test('budgets: non-managers cannot create accounts/cycles or change cycle allocation settings', async () => {

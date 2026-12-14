@@ -5,12 +5,13 @@ import { useAuth } from "../../../auth/authContext";
 import { canManagePartyEvents } from "../../../auth/roleAccess";
 import useRoles from "../../../auth/useRoles";
 import EventTagBadges from "../../../components/events/EventTagBadges";
+import EventDateTimeFields from "../../../components/events/EventDateTimeFields";
 import { Badge, Button, Card, EmptyState, Input, PageHeader, SectionHeader } from "../../../components/ui";
 import supabase from "../../../config/supabaseClient";
 import {
   compareEventDateTimes,
   formatEventDateTime,
-  isEventEndAfterStart,
+  getEventDateTimeRangeError,
   toEventTimestamp,
 } from "../../../lib/eventDateTime";
 import {
@@ -30,6 +31,7 @@ type PartyEventRow = {
   event_type: "party";
   start: string;
   end: string;
+  is_mandatory: boolean;
   created_by: string;
   visible_to_alum: boolean;
   visible_to_neophyte: boolean;
@@ -42,6 +44,7 @@ type PartyDraft = {
   inviteListUrl: string;
   start: string;
   end: string;
+  is_mandatory: boolean;
 };
 
 type PartyEventsToolProps = {
@@ -50,13 +53,14 @@ type PartyEventsToolProps = {
 };
 
 const partyEventSelect =
-  "id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, details";
+  "id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, is_mandatory, details";
 
 const emptyDraft: PartyDraft = {
   theme: "",
   inviteListUrl: "",
   start: "",
   end: "",
+  is_mandatory: false,
 };
 
 function normalizeOptionalUrl(value: string) {
@@ -245,8 +249,9 @@ export default function PartyEventsTool({
       return;
     }
 
-    if (!isEventEndAfterStart(draft.start, draft.end)) {
-      setErrorMessage("End date/time must be after start date/time.");
+    const dateTimeError = getEventDateTimeRangeError(draft.start, draft.end);
+    if (dateTimeError) {
+      setErrorMessage(dateTimeError);
       return;
     }
 
@@ -263,6 +268,7 @@ export default function PartyEventsTool({
         event_tags: ["party"],
         start: toEventTimestamp(draft.start),
         end: toEventTimestamp(draft.end),
+        is_mandatory: draft.is_mandatory,
         created_by: userId,
         visible_to_alum: false,
         visible_to_neophyte: false,
@@ -402,18 +408,14 @@ export default function PartyEventsTool({
             value={draft.inviteListUrl}
             onChange={(event) => setDraft((current) => ({ ...current, inviteListUrl: event.target.value }))}
           />
-          <Input
-            label="Start"
-            type="datetime-local"
-            value={draft.start}
-            onChange={(event) => setDraft((current) => ({ ...current, start: event.target.value }))}
-          />
-          <Input
-            label="End"
-            type="datetime-local"
-            value={draft.end}
-            onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))}
-          />
+          <EventDateTimeFields start={draft.start} end={draft.end} disabled={saving}
+            onStartChange={value => setDraft(current => ({ ...current, start: value }))}
+            onEndChange={value => setDraft(current => ({ ...current, end: value }))} />
+          <label className="form-check budget-form-full">
+            <input className="form-check-input" type="checkbox" checked={draft.is_mandatory} disabled={saving}
+              onChange={event => setDraft(current => ({ ...current, is_mandatory: event.target.checked }))} />
+            <span className="form-check-label">Mandatory event</span>
+          </label>
         </div>
 
         <div className="d-flex gap-2 mt-3 flex-wrap">
@@ -443,7 +445,7 @@ export default function PartyEventsTool({
               <article key={partyEvent.id} className="party-event-card">
                 <div className="party-event-summary">
                   <div>
-                    <EventTagBadges eventTags={partyEvent.event_tags} eventType="party" />
+                    <EventTagBadges isMandatory={partyEvent.is_mandatory} eventTags={partyEvent.event_tags} eventType="party" />
                     <h3>{details.theme || partyEvent.title}</h3>
                     <p>{formatEventDateTime(partyEvent.start)} to {formatEventDateTime(partyEvent.end)}</p>
                   </div>

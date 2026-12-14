@@ -26,7 +26,8 @@ export async function seedFixtures(admin) {
     { id: ids.event, created_by: user('chair'), title: 'Test social event', start: '2027-01-05T18:00:00', end: '2027-01-05T20:00:00', event_type: 'party', event_tags: ['party'], visible_to_alum: false, visible_to_neophyte: false },
     { id: ids.meeting, created_by: user('admin'), title: 'Test house meeting', start: '2027-01-06T18:00:00', end: '2027-01-06T19:00:00', event_type: 'house_meeting', event_tags: ['house_meeting'], visible_to_alum: true, visible_to_neophyte: true },
   ]);
-  await upsert('budget_cycles', { id: ids.budgetCycle, name: 'Test budget cycle', start_date: '2026-08-01', end_date: '2027-07-31', is_active: true, created_by: user('treasurer') });
+  const budgetYear = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric' }).format(new Date()));
+  await upsert('budget_cycles', { id: ids.budgetCycle, year: budgetYear, name: String(budgetYear), start_date: `${budgetYear}-01-01`, end_date: `${budgetYear}-12-31`, is_active: false, created_by: user('treasurer') });
   await upsert('budget_accounts', [
     { id: ids.socialBudget, cycle_id: ids.budgetCycle, role_slug: 'social-chair', allocated_amount: 1000, created_by: user('treasurer') },
     { id: ids.rushBudget, cycle_id: ids.budgetCycle, role_slug: 'rush-chair', allocated_amount: 500, created_by: user('treasurer') },

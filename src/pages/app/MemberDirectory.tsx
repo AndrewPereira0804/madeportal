@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { usePhoneLayout } from "../../lib/usePhoneLayout";
 import {
   canManageAllEmergencyContacts,
   canReadAllEmergencyContacts,
@@ -62,6 +64,10 @@ function formatMemberName(profile: ProfileRow) {
 }
 
 export default function MemberDirectory() {
+  const isPhone = usePhoneLayout();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
   const { session } = useAuth();
   const { roles: currentUserRoles } = useRoles();
   const userId = session?.user.id ?? null;
@@ -223,9 +229,13 @@ export default function MemberDirectory() {
     return filteredProfiles.find((profile) => profile.user_id === userId)?.user_id ?? filteredProfiles[0]?.user_id ?? null;
   }, [filteredProfiles, selectedUserId, userId]);
 
-  const selectedProfile = effectiveSelectedUserId
-    ? filteredProfiles.find((profile) => profile.user_id === effectiveSelectedUserId) ?? null
-    : null;
+  const phoneMemberId = searchParams.get("member");
+  const showPhoneDetail = isPhone && Boolean(phoneMemberId);
+  const selectedProfile = isPhone
+    ? profiles.find(profile => profile.user_id === phoneMemberId) ?? null
+    : effectiveSelectedUserId
+      ? filteredProfiles.find((profile) => profile.user_id === effectiveSelectedUserId) ?? null
+      : null;
   const selectedRoles = selectedProfile ? rolesByUser[selectedProfile.user_id] ?? [] : [];
   const isSelectedOwnProfile = selectedProfile?.user_id === userId;
   const canReadAnyEmergencyContacts = canReadAllEmergencyContacts(currentUserRoles);
@@ -251,61 +261,87 @@ export default function MemberDirectory() {
     setChapterFilter("all");
   }
 
+  function openProfile(profileId: string) {
+    if (!isPhone) {
+      setSelectedUserId(profileId);
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.set("member", profileId);
+    setSearchParams(next, { state: { directoryFromList: true } });
+  }
+
+  function backToDirectory() {
+    if (location.state?.directoryFromList) {
+      navigate(-1);
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("member");
+    setSearchParams(next, { replace: true });
+  }
+
+  const filterFields = <>
+    <select id="directory-major-filter" className="form-select directory-filter" value={majorFilter}
+      onChange={event => setMajorFilter(event.target.value)} aria-label="Filter by major">
+      <option value="all">All majors</option>
+      {hasProfilesWithoutMajor && <option value="none">No major listed</option>}
+      {majors.map(major => <option key={major.id} value={major.id}>{major.major}</option>)}
+    </select>
+    <select id="directory-chapter-filter" className="form-select directory-filter directory-filter-status"
+      value={chapterFilter} onChange={event => setChapterFilter(event.target.value as ChapterFilter)}
+      aria-label="Filter by member type">
+      {chapterFilterOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </select>
+    {hasActiveFilters && <Button type="button" variant="ghost" size="sm" onClick={handleClearFilters}>Clear</Button>}
+  </>;
+
+  const profilePanel = !selectedProfile ? (
+    <p className="mb-0 text-body-secondary">{showPhoneDetail ? "This member is unavailable." : "No member selected."}</p>
+  ) : <>
+    <div className={!isPhone && isSelectedOwnProfile ? "account-surface directory-profile-surface" : "directory-profile-single"}>
+      <ProfileDetails profile={selectedProfile} majors={majors} roles={selectedRoles} compact={isPhone} />
+      {isSelectedOwnProfile && (isPhone ? (
+        <Button to="/app/account" variant="outline-secondary">Edit my profile in Account</Button>
+      ) : (
+        <ProfileEditForm profile={selectedProfile} majors={majors} currentUserId={userId}
+          idPrefix="directory" onSaved={handleProfileSaved} />
+      ))}
+    </div>
+    <EmergencyContactsSection targetUserId={selectedProfile.user_id} currentUserId={userId}
+      idPrefix={`directory-${selectedProfile.user_id}`} canReadAll={canReadAnyEmergencyContacts}
+      canManageAll={canManageAnyEmergencyContacts} readOnly={isPhone && isSelectedOwnProfile}
+      className="directory-emergency-contacts" />
+  </>;
+
   return (
     <Card className="directory-page">
       <PageHeader
-        title="Member Directory"
-        subtitle="Active member profiles."
+        title={showPhoneDetail ? selectedProfile ? formatMemberName(selectedProfile) : "Member profile" : "Member Directory"}
+        subtitle={showPhoneDetail ? undefined : "Active member profiles."}
         bordered
         actions={
-          <Button type="button" variant="outline-secondary" onClick={loadDirectory}>
-            Refresh
+          <Button type="button" variant="outline-secondary" onClick={showPhoneDetail ? backToDirectory : loadDirectory}>
+            {showPhoneDetail ? "Back to directory" : "Refresh"}
           </Button>
         }
       />
 
-      <div className="directory-toolbar">
+      {!showPhoneDetail && <div className="directory-toolbar">
         <input
+          type="search"
+          aria-label="Search members"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           className="form-control directory-search"
           placeholder="Search"
         />
-        <select
-          id="directory-major-filter"
-          className="form-select directory-filter"
-          value={majorFilter}
-          onChange={(event) => setMajorFilter(event.target.value)}
-          aria-label="Filter by major"
-        >
-          <option value="all">All majors</option>
-          {hasProfilesWithoutMajor && <option value="none">No major listed</option>}
-          {majors.map((major) => (
-            <option key={major.id} value={major.id}>
-              {major.major}
-            </option>
-          ))}
-        </select>
-        <select
-          id="directory-chapter-filter"
-          className="form-select directory-filter directory-filter-status"
-          value={chapterFilter}
-          onChange={(event) => setChapterFilter(event.target.value as ChapterFilter)}
-          aria-label="Filter by member type"
-        >
-          {chapterFilterOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        {hasActiveFilters && (
-          <Button type="button" variant="ghost" size="sm" onClick={handleClearFilters}>
-            Clear
-          </Button>
-        )}
+        {isPhone ? <details className="phone-disclosure directory-phone-filters">
+          <summary>Filters{majorFilter !== "all" || chapterFilter !== "all" ? " · Active" : ""}</summary>
+          <div className="d-grid gap-3 mt-3">{filterFields}</div>
+        </details> : filterFields}
         <span className="directory-count">{activeCountLabel}</span>
-      </div>
+      </div>}
 
       {errorMessage && <div className="alert alert-danger mt-3 mb-0">{errorMessage}</div>}
       {noticeMessage && <div className="alert alert-warning mt-3 mb-0">{noticeMessage}</div>}
@@ -313,19 +349,20 @@ export default function MemberDirectory() {
       {loading ? (
         <div className="accounts-loading">Loading directory...</div>
       ) : (
-        <div className="directory-layout mt-4">
-          <div className="directory-list" aria-label="Active members">
+        showPhoneDetail ? <div className="phone-summary mt-4">{profilePanel}</div> :
+        <div className={isPhone ? "mt-4" : "directory-layout mt-4"}>
+          <div className={isPhone ? "phone-list" : "directory-list"} aria-label="Active members">
             {filteredProfiles.map((profile) => {
-              const isSelected = profile.user_id === effectiveSelectedUserId;
+              const isSelected = !isPhone && profile.user_id === effectiveSelectedUserId;
               const memberRoles = rolesByUser[profile.user_id] ?? [];
 
               return (
                 <button
                   key={profile.user_id}
                   type="button"
-                  className={`directory-member${isSelected ? " is-selected" : ""}`}
-                  onClick={() => setSelectedUserId(profile.user_id)}
-                  aria-pressed={isSelected}
+                  className={`${isPhone ? "phone-list-item " : ""}directory-member${isSelected ? " is-selected" : ""}`}
+                  onClick={() => openProfile(profile.user_id)}
+                  aria-pressed={isPhone ? undefined : isSelected}
                 >
                   <span className="directory-member-name">{formatMemberName(profile)}</span>
                   <span className="directory-member-meta">
@@ -338,34 +375,7 @@ export default function MemberDirectory() {
             {filteredProfiles.length === 0 && <p className="directory-empty">No active members found.</p>}
           </div>
 
-          <div className="directory-detail">
-            {!selectedProfile ? (
-              <p className="mb-0 text-body-secondary">No member selected.</p>
-            ) : (
-              <>
-                <div className={isSelectedOwnProfile ? "account-surface directory-profile-surface" : "directory-profile-single"}>
-                  <ProfileDetails profile={selectedProfile} majors={majors} roles={selectedRoles} />
-                  {isSelectedOwnProfile && (
-                    <ProfileEditForm
-                      profile={selectedProfile}
-                      majors={majors}
-                      currentUserId={userId}
-                      idPrefix="directory"
-                      onSaved={handleProfileSaved}
-                    />
-                  )}
-                </div>
-                <EmergencyContactsSection
-                  targetUserId={selectedProfile.user_id}
-                  currentUserId={userId}
-                  idPrefix={`directory-${selectedProfile.user_id}`}
-                  canReadAll={canReadAnyEmergencyContacts}
-                  canManageAll={canManageAnyEmergencyContacts}
-                  className="directory-emergency-contacts"
-                />
-              </>
-            )}
-          </div>
+          {!isPhone && <div className="directory-detail">{profilePanel}</div>}
         </div>
       )}
     </Card>

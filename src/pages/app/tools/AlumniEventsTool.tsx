@@ -5,6 +5,7 @@ import { useAuth } from "../../../auth/authContext";
 import { canManageAlumniEvents } from "../../../auth/roleAccess";
 import useRoles from "../../../auth/useRoles";
 import EventTagBadges from "../../../components/events/EventTagBadges";
+import EventDateTimeFields from "../../../components/events/EventDateTimeFields";
 import {
   Button,
   Card,
@@ -24,7 +25,7 @@ import {
 import {
   compareEventDateTimes,
   formatEventDateTime,
-  isEventEndAfterStart,
+  getEventDateTimeRangeError,
   toEventTimestamp,
 } from "../../../lib/eventDateTime";
 
@@ -36,6 +37,7 @@ type AlumniEventRow = {
   event_type: "alumni_event";
   start: string;
   end: string;
+  is_mandatory: boolean;
   created_by: string;
   visible_to_alum: boolean;
   visible_to_neophyte: boolean;
@@ -49,6 +51,7 @@ type AlumniEventDraft = {
   location: string;
   start: string;
   end: string;
+  is_mandatory: boolean;
   visible_to_neophyte: boolean;
 };
 
@@ -58,7 +61,7 @@ type AlumniEventsToolProps = {
 };
 
 const alumniEventSelect =
-  "id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, details";
+  "id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, is_mandatory, details";
 
 const emptyDraft: AlumniEventDraft = {
   title: "",
@@ -66,6 +69,7 @@ const emptyDraft: AlumniEventDraft = {
   location: "",
   start: "",
   end: "",
+  is_mandatory: false,
   visible_to_neophyte: false,
 };
 
@@ -160,8 +164,9 @@ export default function AlumniEventsTool({ ownerLabel, returnPath }: AlumniEvent
       return;
     }
 
-    if (!isEventEndAfterStart(draft.start, draft.end)) {
-      setErrorMessage("End date/time must be after start date/time.");
+    const dateTimeError = getEventDateTimeRangeError(draft.start, draft.end);
+    if (dateTimeError) {
+      setErrorMessage(dateTimeError);
       return;
     }
 
@@ -178,6 +183,7 @@ export default function AlumniEventsTool({ ownerLabel, returnPath }: AlumniEvent
         event_tags: ["alumni_event"],
         start: toEventTimestamp(draft.start),
         end: toEventTimestamp(draft.end),
+        is_mandatory: draft.is_mandatory,
         created_by: userId,
         visible_to_alum: true,
         visible_to_neophyte: draft.visible_to_neophyte,
@@ -287,18 +293,14 @@ export default function AlumniEventsTool({ ownerLabel, returnPath }: AlumniEvent
             value={draft.location}
             onChange={(event) => setDraft((current) => ({ ...current, location: event.target.value }))}
           />
-          <Input
-            label="Start"
-            type="datetime-local"
-            value={draft.start}
-            onChange={(event) => setDraft((current) => ({ ...current, start: event.target.value }))}
-          />
-          <Input
-            label="End"
-            type="datetime-local"
-            value={draft.end}
-            onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))}
-          />
+          <EventDateTimeFields start={draft.start} end={draft.end} disabled={saving}
+            onStartChange={value => setDraft(current => ({ ...current, start: value }))}
+            onEndChange={value => setDraft(current => ({ ...current, end: value }))} />
+          <label className="form-check budget-form-full">
+            <input className="form-check-input" type="checkbox" checked={draft.is_mandatory} disabled={saving}
+              onChange={event => setDraft(current => ({ ...current, is_mandatory: event.target.checked }))} />
+            <span className="form-check-label">Mandatory event</span>
+          </label>
         </div>
 
         <div className="form-check mt-3">
@@ -343,7 +345,7 @@ export default function AlumniEventsTool({ ownerLabel, returnPath }: AlumniEvent
               <article key={alumniEvent.id} className="party-event-card service-event-card">
                 <div className="party-event-summary">
                   <div>
-                    <EventTagBadges eventTags={alumniEvent.event_tags} eventType="alumni_event" />
+                    <EventTagBadges isMandatory={alumniEvent.is_mandatory} eventTags={alumniEvent.event_tags} eventType="alumni_event" />
                     <h3>{alumniEvent.title}</h3>
                     <p>{formatEventDateTime(alumniEvent.start)} to {formatEventDateTime(alumniEvent.end)}</p>
                   </div>
