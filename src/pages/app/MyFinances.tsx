@@ -57,11 +57,10 @@ function MyReimbursements({ userId }: { userId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState("all");
-  const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<BudgetTransaction | null>(null);
   const navigation = useFinanceNavigation("expense");
   const { isPhone, selected } = navigation;
-  const showingForm = isPhone ? selected === "new" || Boolean(editing && editing.id === selected) : creating || Boolean(editing);
+  const showingForm = selected === "new" || Boolean(editing && (!isPhone || editing.id === selected));
   const load = useCallback(async () => { setExpenses(await getMyExpenses(userId)); }, [userId]);
   useEffect(() => {
     let current = true;
@@ -72,20 +71,20 @@ function MyReimbursements({ userId }: { userId: string }) {
   }, [userId]);
   const approved = expenses.filter(t => t.status === "approved" && !t.is_house_card).reduce((sum, t) => sum + Math.round(t.amount * 100), 0) / 100;
   const visible = isPhone && selected ? expenses.filter(expense => expense.id === selected) : expenses.filter(expense => filter === "all" || expense.status === filter);
-  function close() { setCreating(false); setEditing(null); if (isPhone) navigation.close(); }
+  function close() { setEditing(null); if (selected) navigation.close(); }
   return <section className="finance-stack">
     {error && <div className="alert alert-danger" role="alert">{error}<Button variant="outline-secondary" size="sm" onClick={async () => {
       setError(null); try { await load(); } catch (e) { setError(e instanceof Error ? e.message : "Could not refresh."); }
     }}>Retry</Button></div>}
     {isPhone && selected && <div className="finance-detail-toolbar"><Button variant="ghost" disabled={saving} onClick={close}>← Back to reimbursements</Button></div>}
     {!isPhone && <MetricCard label="Approved, awaiting reimbursement" value={loading ? "..." : error ? "Unavailable" : formatMoney(approved)} tone="gold" />}
-    {(!isPhone || !selected) && <div><Button onClick={() => { setEditing(null); if (isPhone) navigation.open("new"); else setCreating(!creating); }}>{!isPhone && creating ? "Close request form" : "New reimbursement request"}</Button></div>}
+    {(!isPhone || !selected) && <div><Button onClick={() => { setEditing(null); if (selected === "new") navigation.close(); else navigation.open("new"); }}>{selected === "new" ? "Close request form" : "New reimbursement request"}</Button></div>}
     {showingForm && <SubmitExpenseForm key={editing ? `${editing.id}-${editing.updated_at}` : "new"}
       expense={editing ?? undefined} budgetAccountId={editing?.budget_account_id} personalOnly={!editing?.is_house_card}
       onCancel={() => { if (editing && isPhone) setEditing(null); else close(); }}
       onSubmitted={async () => {
-        setCreating(false); setEditing(null);
-        try { await load(); if (isPhone && selected === "new") navigation.close(); } catch { setError("Your request was saved, but the list could not refresh. Retry to see the latest status."); }
+        setEditing(null);
+        try { await load(); if (selected === "new") navigation.close(); } catch { setError("Your request was saved, but the list could not refresh. Retry to see the latest status."); }
       }} />}
     {(!isPhone || !selected) && (isPhone ? <details className="phone-disclosure"><summary>Filter reimbursements</summary>
       <Select label="Reimbursement status" value={filter} onChange={e => setFilter(e.target.value)}>
@@ -113,7 +112,7 @@ function MyReimbursements({ userId }: { userId: string }) {
         {expense.void_reason && <p className="alert alert-secondary mb-0">Voided: {expense.void_reason}</p>}
         {expense.reimbursed_at && <p>Reimbursement recorded {new Date(expense.reimbursed_at).toLocaleString()}.</p>}
         {expense.status === "submitted" && <div className="d-flex gap-2 mt-3">
-          <Button size="sm" variant="outline-secondary" disabled={saving} onClick={() => { setEditing(expense); setCreating(false); }}>Edit</Button>
+          <Button size="sm" variant="outline-secondary" disabled={saving} onClick={() => setEditing(expense)}>Edit</Button>
           <Button size="sm" variant="danger" disabled={saving} onClick={async () => {
             if (!window.confirm("Delete this submitted reimbursement request?")) return;
             setSaving(true); setError(null);

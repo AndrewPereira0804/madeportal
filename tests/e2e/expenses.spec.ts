@@ -154,6 +154,7 @@ test('the approval popup remains usable at a mobile viewport', async ({ page, da
   await page.setViewportSize({ width: 390, height: 844 });
   await data.expense();
   await login(page, 'treasurer', requestsPath);
+  await requestCard(page, data.tag).getByRole('button', { name: `Review expense ${data.tag}`, exact: true }).click();
   await requestCard(page, data.tag).getByRole('button', { name: 'Approve', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Confirm expense approval' });
   await expect(dialog).toBeInViewport({ ratio: 0.9 });

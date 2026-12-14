@@ -22,7 +22,9 @@ export default function PaymentRequestsPanel({ memberId, manage = false }: { mem
   const navigation = useFinanceNavigation("payment");
   const { isPhone, selected } = navigation;
   const [creating, setCreating] = useState(() => !isPhone);
-  const showingCreate = manage && (isPhone ? selected === "new" : creating);
+  const showingCreate = manage && (selected === "new" || (!selected && creating));
+  const focused = isPhone && (Boolean(selected) || showingCreate);
+  function closeCreate() { setCreating(false); if (selected === "new") navigation.close(); }
   const fetchData = useCallback(async () => {
     const [nextRequests, nextPayments, nextMembers] = await Promise.all([
       getPaymentRequests(manage ? undefined : memberId), getMemberPayments(), manage ? getActiveBrothers() : Promise.resolve([]),
@@ -56,15 +58,15 @@ export default function PaymentRequestsPanel({ memberId, manage = false }: { mem
     {error && <div className="alert alert-danger" role="alert">{error}<Button size="sm" variant="outline-secondary" onClick={async () => {
       setError(null); try { await load(); } catch (e) { setError(e instanceof Error ? e.message : "Could not refresh."); }
     }}>Retry</Button></div>}
-    {isPhone && selected && <div className="finance-detail-toolbar"><Button variant="ghost" onClick={navigation.close}>← Back to payment requests</Button></div>}
-    {(!isPhone || !selected) && <>
+    {focused && <div className="finance-detail-toolbar"><Button variant="ghost" onClick={showingCreate ? closeCreate : navigation.close}>← Back to payment requests</Button></div>}
+    {!focused && <>
     {(manage || !isPhone) && <MetricCard label={manage ? "Outstanding from brothers" : "Your outstanding balance"} value={error ? "Unavailable" : formatMoney(outstanding)} tone={outstanding > 0 ? "warning" : "success"} />}
-    {manage && <div><Button onClick={() => { if (isPhone) navigation.open("new"); else setCreating(!creating); }}>{!isPhone && creating ? "Close request form" : "New payment request"}</Button></div>}
+    {manage && <div><Button onClick={() => { if (showingCreate) closeCreate(); else { setCreating(false); navigation.open("new"); } }}>{showingCreate ? "Close request form" : "New payment request"}</Button></div>}
     </>}
-    {showingCreate && <CreatePaymentRequest members={members} onCancel={() => { if (isPhone) navigation.close(); else setCreating(false); }} onSaved={async () => {
-      await load(); if (isPhone) navigation.close();
+    {showingCreate && <CreatePaymentRequest members={members} onCancel={closeCreate} onSaved={async () => {
+      await load(); if (selected === "new") { setCreating(false); navigation.close(); }
     }} />}
-    {isPhone && selected ? (selected !== "new" || !manage) && (selectedRequest ?
+    {focused ? !showingCreate && (selectedRequest ?
       <PaymentRequestCard key={selectedRequest.id} request={selectedRequest} payments={payments.filter(payment => payment.request_id === selectedRequest.id)}
         memberName={manage ? name(selectedRequest.member_id) : undefined} manage={manage} onSaved={load} /> :
       <EmptyState compact title="This payment request is unavailable." description="Return to the list to see your current requests." />) : <>

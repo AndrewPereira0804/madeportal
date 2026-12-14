@@ -24,8 +24,25 @@ export default function AppLayout() {
     const positions = scrollPositions.current;
     const previous = history.scrollRestoration;
     history.scrollRestoration = "manual";
-    window.scrollTo({ top: navigation === "POP" ? positions.get(location.key) ?? 0 : 0, behavior: "instant" });
-    return () => { positions.set(location.key, window.scrollY); history.scrollRestoration = previous; };
+    const target = navigation === "POP" ? positions.get(location.key) ?? 0 : 0;
+    window.scrollTo({ top: target, behavior: "instant" });
+    let observer: ResizeObserver | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      observer?.disconnect(); clearTimeout(timeout);
+      window.removeEventListener("wheel", stop); window.removeEventListener("touchstart", stop); window.removeEventListener("keydown", stop);
+    };
+    if (target > document.documentElement.scrollHeight - window.innerHeight) {
+      observer = new ResizeObserver(() => {
+        if (document.documentElement.scrollHeight - window.innerHeight >= target) {
+          window.scrollTo({ top: target, behavior: "instant" }); stop();
+        }
+      });
+      observer.observe(document.querySelector(".app-shell__content") ?? document.body);
+      timeout = setTimeout(stop, 10000);
+      window.addEventListener("wheel", stop, { passive: true }); window.addEventListener("touchstart", stop, { passive: true }); window.addEventListener("keydown", stop);
+    }
+    return () => { stop(); positions.set(location.key, window.scrollY); history.scrollRestoration = previous; };
   }, [location.key, navigation]);
 
   async function handleLogout() {

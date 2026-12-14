@@ -108,6 +108,7 @@ test('phone posts use excerpts and query details for Home links and Read more', 
     await login(page, 'member');
     await page.locator('.phone-home').getByRole('link').filter({ hasText: title }).click();
     await expect(page).toHaveURL(`/app/announcements?post=${postId}`);
+    await expect(page.locator('article.announcement-card')).toHaveCount(1);
     await expect(page.locator('.announcement-content')).toHaveText(body);
     await expect(page.getByRole('region', { name: `Replies to ${title}`, exact: true })).toBeVisible();
     await page.reload();
@@ -120,6 +121,7 @@ test('phone posts use excerpts and query details for Home links and Read more', 
     await expect(post.getByRole('region', { name: `Replies to ${title}`, exact: true })).toHaveCount(0);
     await post.getByRole('button', { name: 'Read more', exact: true }).click();
     await expect(page).toHaveURL(`/app/announcements?post=${postId}`);
+    await expect(page.locator('article.announcement-card')).toHaveCount(1);
     await expect(page.locator('.announcement-content')).toHaveText(body);
     await page.goBack();
     await expect(page).toHaveURL('/app/announcements');

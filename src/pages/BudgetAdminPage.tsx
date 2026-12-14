@@ -233,6 +233,8 @@ export default function BudgetAdminPage({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [editingExpense, setEditingExpense] = useState<BudgetTransaction | null>(null);
+  const [editingExpenseSelection, setEditingExpenseSelection] = useState<string | null>(null);
+  const activeEditingExpense = editingExpense && selected === editingExpenseSelection ? editingExpense : null;
   const [expenseDecision, setExpenseDecision] = useState<{ action: "approve" | "void" | "deny"; transaction: BudgetTransaction } | null>(null);
 
   const hasBudgetAccess = canManageBudgets(userRoles);
@@ -595,8 +597,8 @@ export default function BudgetAdminPage({
 
       {showRequestReview && (
         <>
-        {editingExpense && <SubmitExpenseForm key={`${editingExpense.id}-${editingExpense.updated_at}`}
-          budgetAccountId={editingExpense.budget_account_id} expense={editingExpense}
+        {activeEditingExpense && <SubmitExpenseForm key={`${activeEditingExpense.id}-${activeEditingExpense.updated_at}`}
+          budgetAccountId={activeEditingExpense.budget_account_id} expense={activeEditingExpense}
           onCancel={() => setEditingExpense(null)}
           onSubmitted={async () => { await refreshAdminData(); setEditingExpense(null); }} />}
         <BudgetRequestSection
@@ -607,16 +609,16 @@ export default function BudgetAdminPage({
           savingKey={savingKey}
           isPhone={isPhone}
           selectedId={selected}
-          onSelect={navigation.open}
-          hideDetail={isPhone && editingExpense !== null}
+          onSelect={id => { setEditingExpense(null); navigation.open(id); }}
+          hideDetail={isPhone && activeEditingExpense !== null}
           actions={(transaction) => (
             <>
-              <Button size="sm" variant="outline-secondary" disabled={savingKey !== null || editingExpense !== null} onClick={() => setEditingExpense(transaction)}>Edit</Button>
+              <Button size="sm" variant="outline-secondary" disabled={savingKey !== null || activeEditingExpense !== null} onClick={() => { setEditingExpenseSelection(selected); setEditingExpense(transaction); }}>Edit</Button>
               <Button
                 type="button"
                 size="sm"
                 loading={savingKey === `approve-${transaction.id}`}
-                disabled={savingKey !== null || editingExpense !== null}
+                disabled={savingKey !== null || activeEditingExpense !== null}
                 onClick={() => approveRequest(transaction)}
               >
                 Approve
@@ -626,7 +628,7 @@ export default function BudgetAdminPage({
                 size="sm"
                 variant="danger"
                 loading={savingKey === `deny-${transaction.id}`}
-                disabled={savingKey !== null || editingExpense !== null}
+                disabled={savingKey !== null || activeEditingExpense !== null}
                 onClick={() => denyRequest(transaction)}
               >
                 Deny
