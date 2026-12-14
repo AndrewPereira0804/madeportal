@@ -42,7 +42,7 @@ test('a reimbursement finishing after Back does not navigate away from the resto
   let held!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const pending = new Promise<void>(resolve => { held = resolve; });
-  await page.route('http://127.0.0.1:55431/rest/v1/budget_transactions?*', async route => {
+  await page.route('http://127.0.0.1:55431/rest/v1/budget_transactions*', async route => {
     if (route.request().method() === 'POST') { held(); await gate; }
     await route.continue();
   });
