@@ -10,6 +10,7 @@ Commands (run from the repository root):
   npm run test:env:verify  Compare schema/grants and verify all account logins.
   npm run test:env:status Show local URLs without printing credentials.
   npm run test:env:guards Check rejection of hosted/arbitrary command flags.
+  npm run test:calendar    Check calendar dates, exports, and additive schema guards.
   npm run test:rls         Run expense and application permission tests locally.
   npm run test:e2e         Start local services and run Chromium browser tests.
   npm run test:e2e:ui      Open the Playwright test runner for debugging.
@@ -167,3 +168,38 @@ separate repository/hosting settings; this workflow does not deploy anything.
 
 These suites do not yet test Storage, Realtime, Auth configuration, server API
 routes, or every possible combination of roles, browsers, and payloads.
+
+V1.2 CALENDAR (LOCAL IMPLEMENTATION, 2026-12-14)
+The mandatory-event migration adds one boolean column and column write grants;
+existing event role/ownership/audience policies continue to apply. The reviewed
+finance catalog fingerprint is retained; additionalColumns verifies the new
+column's exact definition and effective grants against the fingerprinted peer
+event_tags. Unexpected additions or changed peer grants still fail verification.
+
+test:calendar covers New York DST, invalid/reversed dates, week/year boundaries,
+exclusive midnight endings, .ics text escaping, Unicode line folding, stable
+identifiers, and additive catalog safeguards. CI runs these checks before starting
+the disposable database. New RLS and browser calendar tests use real local APIs.
+The browser tests run in Los Angeles to exercise New York chapter dates.
+
+On this computer, helper checks/build/lint/types and fictional-response Chrome
+component checks passed. Real database replay and authenticated browser checks
+remain unrun because Docker is absent. See docs/calendar-v1.2-rollout.txt.
+
+V1.2 MEMBER FINANCES (LOCAL IMPLEMENTATION)
+The reviewed schema baseline now includes 20261025205337_member_finance_workflows.
+It describes local replay and does not assert that any hosted project is updated.
+See docs/member-finance-rollout.txt for data-preservation and release notes.
+
+npm run test:finance checks New York annual rollover, exact-cent accounting,
+unbudgeted/denied/voided exclusions, and negative remaining balances. CI runs it.
+The added real-API tests cover member/neophyte/alumni reimbursement ownership,
+optional budget assignment, retained denials and payout attribution, annual and
+legacy periods, private dues/fines, partial payments, corrections, cancellation,
+idempotent retries, concurrent overpayment prevention, and officer revocation.
+The backfill rehearsal uses real migration statements against temporary populated
+tables and rolls back, including duplicate annual periods and cross-year history.
+
+Browser tests cover the member/treasurer finance workflows, payment privacy,
+mobile forms, sidebar logout access, future-year setup, and expense totals beyond
+the API default row limit. All records are fictional and cleaned up after tests.

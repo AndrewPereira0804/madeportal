@@ -74,6 +74,9 @@ const ROLE_SEEDS: RoleSeed[] = [
 ];
 
 const PUBLIC_TABLE_RESET_ORDER: ResetTable[] = [
+  { table: "finance_activity", column: "id", sentinel: -1 },
+  { table: "member_payments", column: "id", sentinel: ZERO_UUID },
+  { table: "member_payment_requests", column: "id", sentinel: ZERO_UUID },
   { table: "announcement_likes", column: "announcement_id", sentinel: ZERO_UUID },
   { table: "event_attendance", column: "id", sentinel: ZERO_UUID },
   { table: "budget_transactions", column: "id", sentinel: ZERO_UUID },
@@ -647,10 +650,11 @@ async function seedDemoData(client: SupabaseClient, users: DemoUser[]): Promise<
   await insertRows(client, "budget_cycles", [
     {
       id: ID.budgetCycle,
-      name: `Demo Budget ${now.getFullYear()}`,
-      start_date: dateOnly(termStart),
-      end_date: dateOnly(termEnd),
-      is_active: true,
+      year: Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric" }).format(now)),
+      name: `Demo Budget ${new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric" }).format(now)}`,
+      start_date: `${new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric" }).format(now)}-01-01`,
+      end_date: `${new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric" }).format(now)}-12-31`,
+      is_active: false,
       created_by: treasurerUser.userId,
       created_at: isoTimestamp(addDays(now, -14)),
     },

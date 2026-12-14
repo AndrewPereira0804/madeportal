@@ -46,6 +46,8 @@ type AnnouncementProps = AnnouncementData & {
     canReply?: boolean;
     canModerateReplies?: boolean;
     currentUserId?: string | null;
+    compact?: boolean;
+    onReadMore?: () => void;
 };
 
 function formatReplyDate(createdAt: string) {
@@ -83,6 +85,8 @@ export default function Announcement({
     canReply = false,
     canModerateReplies = false,
     currentUserId = null,
+    compact = false,
+    onReadMore,
 }: AnnouncementProps) {
     const navigate = useNavigate();
     const [replyBody, setReplyBody] = useState("");
@@ -94,12 +98,21 @@ export default function Announcement({
     const [editingReplyBody, setEditingReplyBody] = useState("");
     const [savingReplyId, setSavingReplyId] = useState<string | null>(null);
     const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null);
+    const [postExpanded, setPostExpanded] = useState(false);
+    const showFullPost = !compact || postExpanded;
     const showActions = canDelete || canEdit;
     const accent = getAnnouncementAuthorAccent(authorRoleSlugs);
     const replyCountLabel = `${replyCount} ${replyCount === 1 ? "reply" : "replies"}`;
     const replyFormId = `announcement-reply-form-${id}`;
     const replyListId = `announcement-reply-list-${id}`;
     const canToggleReplies = replyCount > 0 || replyListOpen;
+    const collapsedBody = body.replace(/\s+/g, " ").trim();
+    const excerpt = collapsedBody.length > 180 ? `${collapsedBody.slice(0, 177).trimEnd()}…` : collapsedBody;
+    const postBodyId = `announcement-body-${id}`;
+    const postMetadata = <div className="announcement-meta">
+        <p className="announcement-date">{date}</p>
+        <p className="announcement-author">By: {authorName ?? "Unknown"}</p>
+    </div>;
 
     function toggleReplyForm() {
         if (replyFormOpen) {
@@ -192,18 +205,23 @@ export default function Announcement({
     }
 
     return (
-        <article className={`announcement-card announcement-card--${accent}`}>
+        <article className={`announcement-card announcement-card--${accent}${compact ? " phone-post" : ""}`}>
             <div className="announcement-card-top">
                 <h2 className="announcement-title">{title}</h2>
                 <Badge variant="info">{visibility}</Badge>
             </div>
 
-            <p className="announcement-content">{body}</p>
+            {compact && postMetadata}
+            <p id={postBodyId} className="announcement-content">{showFullPost ? body : excerpt}</p>
+            {compact && <div className="phone-page-actions">
+                <Button variant="outline-secondary" size="sm" aria-expanded={postExpanded}
+                    aria-controls={postBodyId} onClick={() => onReadMore ? onReadMore() : setPostExpanded(current => !current)}>
+                    {postExpanded ? "Show less" : "Read more"}
+                </Button>
+                {!postExpanded && <span className="text-body-secondary">{replyCountLabel}</span>}
+            </div>}
 
-            <div className="announcement-meta">
-                <p className="announcement-date">{date}</p>
-                <p className="announcement-author">By: {authorName ?? "Unknown"}</p>
-            </div>
+            {!compact && postMetadata}
 
             <div className="announcement-actions">
                 <Likes
@@ -211,7 +229,7 @@ export default function Announcement({
                     initialLikes={likes}
                     initialLiked={likedByCurrentUser}
                 />
-                {showActions && (
+                {showActions && showFullPost && (
                     <>
                         {canDelete && (
                             <Button
@@ -242,7 +260,7 @@ export default function Announcement({
                 )}
             </div>
 
-            <section className="announcement-replies" aria-label={`Replies to ${title}`}>
+            {showFullPost && <section className="announcement-replies" aria-label={`Replies to ${title}`}>
                 <div className="announcement-replies__header">
                     <h3>Replies</h3>
                     <div className="announcement-replies__controls">
@@ -416,7 +434,7 @@ export default function Announcement({
                         )}
                     </div>
                 )}
-            </section>
+            </section>}
         </article>
     );
 }

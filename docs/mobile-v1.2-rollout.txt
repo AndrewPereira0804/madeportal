@@ -1,0 +1,47 @@
+V1.2 PORTRAIT PHONE LAYOUT — 2026-12-14
+
+Phone layout uses five bottom tabs: Home, Calendar, Posts, Finances, More.
+The phone breakpoint is 639 CSS pixels; tablet and desktop workspaces retain
+their existing navigation and detailed views. More destinations follow the
+current user's roles; presentation changes do not grant database authority.
+
+Home prioritizes obligations and review tasks, one compact weekly agenda,
+separate owed/reimbursement amounts, and two announcement titles. Empty week
+days are omitted. Calendar uses compact nonempty-day agenda rows, a Filters
+disclosure, event details, and calendar export; the month grid stays on desktop.
+
+Finance uses focused query-linked details and forms. Amounts, payment direction,
+person, budget, reporting year, confirmation text and retained reasons remain
+available for financial actions. Filters and optional inputs are disclosed.
+Personal reimbursement and payment balances are never offset against each other.
+
+Directory search opens one query-linked member profile, with Back restoring the
+list. Own profile edits live in Account on phones. Posts use excerpts and full
+readers; replies remain available in the reader. Wait-ons prioritize personal
+assignments before the disclosed published schedule. Existing role/audience and
+emergency-contact permissions are preserved.
+
+Quick officer tasks retain expense approvals/denials, reimbursement payouts,
+payment recording, attendance, announcements, and basic event editing. Annual
+budgets/allocations, chapter management, system settings, and the wait-on schedule
+builder display an explicit larger-screen notice on phones.
+
+Phone controls target 44 CSS-pixel touch areas, with 16-pixel editable text,
+safe-area-aware bottom spacing, full-width forms, accessible active tabs, and
+native Back/query navigation. Sidebar menus remain available on tablets; their
+closed content is inert and open menus support Escape/focus containment.
+
+Local validation
+- Production build, lint, browser TypeScript, 16 calendar checks, three finance
+  checks and five test-environment guards passed during implementation.
+- Installed-Chrome checks using intercepted fictional local API responses passed
+  at 320/375/430 widths and exercised bottom tabs, calendar details, exports,
+  posts, finance details/Back, directory, profile editing, and desktop notices.
+- Added nine real-API mobile browser tests to the existing Playwright suite.
+  Responsive transitions also assert one weekly calendar and finance summary.
+- Docker remains unavailable locally. Full database replay, permissions, schema
+  verification and authenticated browser execution are assigned to the PR's CI.
+
+Release prerequisites remain documented in member-finance-rollout.txt and
+calendar-v1.2-rollout.txt. This frontend requires both compatible migrations.
+Creating the branch/PR does not apply hosted migrations or merge to main.

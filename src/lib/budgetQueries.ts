@@ -1,10 +1,12 @@
 import supabase from "../config/supabaseClient";
 import type { BudgetAccount, BudgetCycle, BudgetRole, BudgetTransaction, BudgetTransactionStatus } from "./budget";
+import { getBudgetYear } from "./budget";
 
 type RawRow = Record<string, unknown>;
 
 export type SubmittedBudgetTransactionInput = {
-  budget_account_id: string;
+  budget_account_id: string | null;
+  budget_suggestion?: string | null;
   submitted_by: string;
   amount: number;
   vendor: string | null;
@@ -15,10 +17,7 @@ export type SubmittedBudgetTransactionInput = {
 };
 
 export type CreateBudgetCycleInput = {
-  name: string;
-  start_date: string;
-  end_date: string;
-  is_active: boolean;
+  year: number;
   created_by: string;
 };
 
@@ -48,6 +47,8 @@ const validTransactionStatuses = new Set<BudgetTransactionStatus>([
   "reimbursed",
   "voided",
 ]);
+
+const expenseColumns = "id, budget_account_id, reporting_year, budget_suggestion, submitted_by, amount, vendor, category, description, transaction_date, status, is_house_card, receipt_url, approved_by, approved_at, denial_reason, denied_by, denied_at, reimbursed_by, reimbursed_at, created_at, updated_at, voided_by, voided_at, void_reason";
 
 function toStringOrNull(value: unknown) {
   if (typeof value === "string" && value.trim()) {
@@ -90,37 +91,16 @@ function toBooleanOrNull(value: unknown) {
 function normalizeBudgetCycle(row: RawRow): BudgetCycle {
   return {
     id: toRequiredString(row.id),
+    year: row.year == null ? null : toNumber(row.year),
     name: toStringOrNull(row.name) ?? toStringOrNull(row.title) ?? toStringOrNull(row.label),
     status: toStringOrNull(row.status) ?? toStringOrNull(row.state),
-    is_active: toBooleanOrNull(row.is_active),
+    is_active: row.year != null && toNumber(row.year) === getBudgetYear(),
     active: toBooleanOrNull(row.active),
     start_date: toStringOrNull(row.start_date) ?? toStringOrNull(row.start),
     end_date: toStringOrNull(row.end_date) ?? toStringOrNull(row.end),
     created_at: toStringOrNull(row.created_at),
     created_by: toStringOrNull(row.created_by),
   };
-}
-
-function isCurrentDateInCycle(cycle: BudgetCycle) {
-  if (!cycle.start_date || !cycle.end_date) {
-    return false;
-  }
-
-  const now = new Date();
-  const startsAt = new Date(cycle.start_date);
-  const endsAt = new Date(cycle.end_date);
-
-  return Number.isFinite(startsAt.getTime()) && Number.isFinite(endsAt.getTime()) && startsAt <= now && now <= endsAt;
-}
-
-function chooseActiveBudgetCycle(cycles: BudgetCycle[]) {
-  return (
-    cycles.find((cycle) => cycle.is_active === true) ??
-    cycles.find((cycle) => cycle.active === true) ??
-    cycles.find((cycle) => cycle.status?.toLowerCase() === "active") ??
-    cycles.find(isCurrentDateInCycle) ??
-    (cycles.length === 1 ? cycles[0] : null)
-  );
 }
 
 function normalizeBudgetAccount(row: RawRow): BudgetAccount {
@@ -147,7 +127,9 @@ function normalizeTransactionStatus(value: unknown): BudgetTransactionStatus {
 function normalizeBudgetTransaction(row: RawRow): BudgetTransaction {
   return {
     id: toRequiredString(row.id),
-    budget_account_id: toRequiredString(row.budget_account_id),
+    budget_account_id: toStringOrNull(row.budget_account_id),
+    reporting_year: toNumber(row.reporting_year),
+    budget_suggestion: toStringOrNull(row.budget_suggestion),
     submitted_by: toStringOrNull(row.submitted_by),
     amount: toNumber(row.amount),
     vendor: toStringOrNull(row.vendor),
@@ -160,6 +142,10 @@ function normalizeBudgetTransaction(row: RawRow): BudgetTransaction {
     approved_by: toStringOrNull(row.approved_by),
     approved_at: toStringOrNull(row.approved_at),
     denial_reason: toStringOrNull(row.denial_reason),
+    denied_by: toStringOrNull(row.denied_by),
+    denied_at: toStringOrNull(row.denied_at),
+    reimbursed_by: toStringOrNull(row.reimbursed_by),
+    reimbursed_at: toStringOrNull(row.reimbursed_at),
     created_at: toStringOrNull(row.created_at),
     updated_at: toRequiredString(row.updated_at),
     voided_by: toStringOrNull(row.voided_by),
@@ -186,7 +172,7 @@ function normalizeBudgetRole(row: RawRow): BudgetRole {
 export async function getAllBudgetCycles() {
   const { data, error } = await supabase
     .from("budget_cycles")
-    .select("id, name, start_date, end_date, is_active, created_at, created_by")
+    .select("id, year, name, start_date, end_date, is_active, created_at, created_by")
     .order("start_date", { ascending: false });
 
   if (error) {
@@ -197,63 +183,28 @@ export async function getAllBudgetCycles() {
 }
 
 export async function getActiveBudgetCycle() {
-  const { data, error } = await supabase.from("budget_cycles").select("*");
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return chooseActiveBudgetCycle(((data ?? []) as RawRow[]).map(normalizeBudgetCycle));
+  return (await getAllBudgetCycles()).find(cycle => cycle.year === getBudgetYear()) ?? null;
 }
 
 export async function createBudgetCycle(input: CreateBudgetCycleInput) {
   const { data, error } = await supabase
     .from("budget_cycles")
     .insert({
-      name: input.name,
-      start_date: input.start_date,
-      end_date: input.end_date,
+      year: input.year,
+      name: String(input.year),
+      start_date: `${input.year}-01-01`,
+      end_date: `${input.year}-12-31`,
       is_active: false,
       created_by: input.created_by,
     })
-    .select("id, name, start_date, end_date, is_active, created_at, created_by")
+    .select("id, year, name, start_date, end_date, is_active, created_at, created_by")
     .single();
 
   if (error) {
-    throw new Error(error.message);
+    throw new Error(error.code === "23505" ? "A budget period already exists for that year." : error.message);
   }
 
-  const cycle = normalizeBudgetCycle(data as RawRow);
-  if (input.is_active) {
-    await setActiveBudgetCycle(cycle.id);
-    return { ...cycle, is_active: true };
-  }
-
-  return cycle;
-}
-
-export async function setActiveBudgetCycle(cycleId: string) {
-  const { error: deactivateError } = await supabase
-    .from("budget_cycles")
-    .update({ is_active: false })
-    .neq("id", cycleId);
-
-  if (deactivateError) {
-    throw deactivateError;
-  }
-
-  const { count, error: activateError } = await supabase
-    .from("budget_cycles")
-    .update({ is_active: true }, { count: "exact" })
-    .eq("id", cycleId);
-
-  if (activateError) {
-    throw activateError;
-  }
-
-  if (count === 0) {
-    throw new Error("Budget cycle was not found.");
-  }
+  return normalizeBudgetCycle(data as RawRow);
 }
 
 export async function getBudgetAccountsForCycle(cycleId: string) {
@@ -275,20 +226,15 @@ export async function getTransactionsForAccounts(accountIds: string[]) {
     return [];
   }
 
-  const { data, error } = await supabase
-    .from("budget_transactions")
-    .select(
-      "id, budget_account_id, submitted_by, amount, vendor, category, description, transaction_date, status, is_house_card, receipt_url, approved_by, approved_at, denial_reason, created_at, updated_at, voided_by, voided_at, void_reason"
-    )
-    .in("budget_account_id", accountIds)
-    .order("transaction_date", { ascending: false })
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    throw new Error(error.message);
+  const transactions: BudgetTransaction[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await supabase.from("budget_transactions").select(expenseColumns)
+      .in("budget_account_id", accountIds).order("transaction_date", { ascending: false })
+      .order("created_at", { ascending: false }).order("id").range(offset, offset + 499);
+    if (error) throw new Error(error.message);
+    transactions.push(...((data ?? []) as RawRow[]).map(normalizeBudgetTransaction));
+    if (data.length < 500) return transactions;
   }
-
-  return ((data ?? []) as RawRow[]).map(normalizeBudgetTransaction);
 }
 
 export async function getBudgetAccount(accountId: string) {
@@ -331,7 +277,7 @@ export async function getBudgetTransactionsByStatus(statuses: BudgetTransactionS
     const { data, error } = await supabase
       .from("budget_transactions")
       .select(
-        "id, budget_account_id, submitted_by, amount, vendor, category, description, transaction_date, status, is_house_card, receipt_url, approved_by, approved_at, denial_reason, created_at, updated_at, voided_by, voided_at, void_reason"
+        expenseColumns
       )
       .in("status", statuses)
       .order("created_at", { ascending: false })
@@ -385,9 +331,27 @@ export async function getSubmitterProfilesByIds(userIds: string[]) {
   return ((data ?? []) as RawRow[]).map(normalizeSubmitterProfile);
 }
 
+export async function getAllBudgetAccounts() {
+  const { data, error } = await supabase.from("budget_accounts").select("id, cycle_id, role_slug, allocated_amount, notes, created_at, created_by").order("role_slug");
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as RawRow[]).map(normalizeBudgetAccount);
+}
+
+export async function getMyExpenses(userId: string) {
+  const rows: BudgetTransaction[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await supabase.from("budget_transactions").select(expenseColumns)
+      .eq("submitted_by", userId).order("created_at", { ascending: false }).order("id").range(offset, offset + 499);
+    if (error) throw new Error(error.message);
+    rows.push(...((data ?? []) as RawRow[]).map(normalizeBudgetTransaction));
+    if (data.length < 500) return rows;
+  }
+}
+
 export async function submitBudgetTransaction(input: SubmittedBudgetTransactionInput) {
   const { error } = await supabase.from("budget_transactions").insert({
     budget_account_id: input.budget_account_id,
+    budget_suggestion: input.budget_suggestion ?? null,
     submitted_by: input.submitted_by,
     amount: input.amount,
     vendor: input.vendor,
@@ -462,7 +426,7 @@ export async function deleteBudgetAccount(accountId: string) {
 
 async function updateBudgetTransactionStatus(
   transaction: BudgetTransaction,
-  payload: Partial<Pick<BudgetTransaction, "status" | "void_reason">>,
+  payload: Partial<Pick<BudgetTransaction, "status" | "void_reason" | "denial_reason" | "budget_account_id" | "reporting_year">>,
   currentStatus: BudgetTransactionStatus
 ) {
   const { count, error } = await supabase
@@ -481,17 +445,24 @@ async function updateBudgetTransactionStatus(
   }
 }
 
-export async function approveBudgetTransaction(transaction: BudgetTransaction) {
+export async function approveBudgetTransaction(transaction: BudgetTransaction, budgetAccountId = transaction.budget_account_id, reportingYear = transaction.reporting_year) {
   await updateBudgetTransactionStatus(
     transaction,
     {
       status: "approved",
+      budget_account_id: budgetAccountId,
+      reporting_year: reportingYear,
     },
     "submitted"
   );
 }
 
-export async function denyBudgetTransaction(transaction: BudgetTransaction) {
+export async function denyBudgetTransaction(transaction: BudgetTransaction, reason: string) {
+  if (!reason.trim()) throw new Error("A denial reason is required.");
+  await updateBudgetTransactionStatus(transaction, { status: "denied", denial_reason: reason.trim() }, "submitted");
+}
+
+export async function deleteSubmittedBudgetTransaction(transaction: BudgetTransaction) {
   const { count, error } = await supabase
     .from("budget_transactions")
     .delete({ count: "exact" })

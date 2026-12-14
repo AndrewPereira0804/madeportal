@@ -7,8 +7,11 @@ import EmergencyContactsSection from "./EmergencyContactsSection";
 import type { MajorRow, ProfileRow, RawMajorRow, RawProfileRow, RawUserRoleRow, RoleDetail } from "./profileTypes";
 import { normalizeMajor, normalizeProfile, normalizeRoles, PROFILE_COLUMNS } from "./profileTypes";
 import { Button, Card, EmptyState, PageHeader } from "../../components/ui";
+import { usePhoneLayout } from "../../lib/usePhoneLayout";
 
 export default function Account() {
+  const isPhone = usePhoneLayout();
+  const [editingProfile, setEditingProfile] = useState(false);
   const { session } = useAuth();
   const userId = session?.user.id ?? null;
 
@@ -124,22 +127,36 @@ export default function Account() {
         />
       ) : (
         <>
-          <div className="account-surface mt-4">
-            <ProfileDetails profile={profile} majors={majors} roles={roles} />
-            <ProfileEditForm
+          <div className={isPhone ? "phone-summary mt-4" : "account-surface mt-4"}>
+            {(!isPhone || !editingProfile) && <ProfileDetails profile={profile} majors={majors} roles={roles} compact={isPhone} />}
+            {isPhone && <div className="phone-page-actions">
+              <Button variant={editingProfile ? "outline-secondary" : "primary"}
+                onClick={() => setEditingProfile(current => !current)} aria-expanded={editingProfile}
+                aria-controls="account-profile-edit">
+                {editingProfile ? "Back to profile" : "Edit profile"}
+              </Button>
+            </div>}
+            {(!isPhone || editingProfile) && <div id="account-profile-edit"><ProfileEditForm
               profile={profile}
               majors={majors}
               currentUserId={userId}
               idPrefix="account"
-              onSaved={setProfile}
-            />
+              onSaved={updated => {
+                setProfile(updated);
+                if (isPhone) { setEditingProfile(false); setNoticeMessage("Profile saved."); }
+              }}
+            /></div>}
           </div>
-          <EmergencyContactsSection
+          {isPhone ? <details className="phone-disclosure mt-4">
+            <summary>Emergency contacts</summary>
+            <EmergencyContactsSection targetUserId={profile.user_id} currentUserId={userId}
+              idPrefix="account" className="mt-3" />
+          </details> : <EmergencyContactsSection
             targetUserId={profile.user_id}
             currentUserId={userId}
             idPrefix="account"
             className="mt-4"
-          />
+          />}
         </>
       )}
     </Card>

@@ -1,0 +1,61 @@
+V1.2 CALENDAR — LOCAL IMPLEMENTATION, 2026-12-14
+
+Completed scope
+- Mandatory event status across generic management and all specialized event
+  creation tools. Existing event permissions and audience visibility apply.
+  Mandatory badges appear in management, agenda, month, and dashboard views.
+- Shared start/end controls, explicitly in America/New_York. Dates are validated
+  before saving; nonexistent spring-transition times and reversed ranges are
+  rejected. Repeated fall-transition times consistently use the first occurrence.
+- Dashboard Sunday–Saturday week view, with previous/current/next navigation,
+  complete paginated reads, multi-day overlap, exclusive midnight endings,
+  loading/error states, and mobile layout.
+- Individual-event, filtered-month, and filtered-upcoming-agenda .ics downloads.
+  Only visible events are exported. Stable identifiers, New York DST conversion,
+  text escaping, CRLF endings, and Unicode-safe line folding are included.
+
+Database and release
+supabase/migrations/20261214160000_add_mandatory_events.sql
+
+The migration adds public.events.is_mandatory, NOT NULL DEFAULT false, and grants
+authenticated column INSERT/UPDATE using existing event policies. Existing events
+remain non-mandatory until a manager changes them. No attendance records or fines
+are created by changing the flag.
+
+Apply and verify this migration in a target before releasing the new frontend:
+the frontend explicitly reads the added column. Reconcile existing hosted
+migration-history differences first, as described in the finance rollout notes.
+The previously implemented finance migration/frontend coordination still applies.
+No hosted schema, account, deployment, branch, or commit was changed here.
+
+The test catalog retains its reviewed finance fingerprints. The approved new
+column is verified separately against its exact definition; its effective column
+grants must match event_tags, which remains subject to the original fingerprint.
+This does not assert that a database replay has passed on this computer.
+
+Validation performed on 2026-12-14
+- npm run test:calendar: 16 date, DST, week-boundary, export, and catalog checks.
+- npm run test:finance: 3 accounting/year checks.
+- npm run test:env:guards: 5 local-environment safeguard checks.
+- npm run lint, npm run build, npm run test:e2e:types: passed.
+  The pre-existing production bundle-size warning remains.
+- Installed-Chrome component smoke checks: week navigation, overlapping and
+  midnight-ending events, mobile layout, mandatory create/edit, DST rejection,
+  500-row pagination, individual/month downloads, and audience/type/month filters
+  passed. These used intercepted fictional API responses, not a real database.
+  No external browser requests or uncaught browser errors occurred.
+
+Remaining verification
+Docker is not installed on this computer (test:env:status: spawn docker ENOENT).
+Real Supabase migration replay, catalog verification, permission tests, and the
+complete authenticated browser suite therefore remain unrun for this change.
+Added testing/rls/calendar.test.mjs and tests/e2e/calendar.spec.ts exercise those
+paths with real local APIs. Once Docker is available, run:
+  npm run test:env:start
+  npm run test:env:reset
+  npm run test:rls
+  npm run test:env:verify
+  npm run test:e2e
+
+The reset targets only the guarded disposable portal-tests project. The browser
+suite verifies cleanup. It must not run concurrently with the permission suite.

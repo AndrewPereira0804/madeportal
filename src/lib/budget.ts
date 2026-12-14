@@ -2,6 +2,7 @@ export type BudgetTransactionStatus = "submitted" | "approved" | "denied" | "rei
 
 export type BudgetCycle = {
   id: string;
+  year: number | null;
   name: string | null;
   status: string | null;
   is_active: boolean | null;
@@ -24,7 +25,9 @@ export type BudgetAccount = {
 
 export type BudgetTransaction = {
   id: string;
-  budget_account_id: string;
+  budget_account_id: string | null;
+  reporting_year: number;
+  budget_suggestion: string | null;
   submitted_by: string | null;
   amount: number;
   vendor: string | null;
@@ -37,6 +40,10 @@ export type BudgetTransaction = {
   approved_by: string | null;
   approved_at: string | null;
   denial_reason: string | null;
+  denied_by: string | null;
+  denied_at: string | null;
+  reimbursed_by: string | null;
+  reimbursed_at: string | null;
   created_at: string | null;
   updated_at: string;
   voided_by: string | null;
@@ -62,6 +69,10 @@ const moneyFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 });
 
+export function getBudgetYear(date = new Date()) {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric" }).format(date));
+}
+
 export function formatMoney(value: number | null | undefined) {
   return moneyFormatter.format(Number.isFinite(value ?? NaN) ? value ?? 0 : 0);
 }
@@ -70,20 +81,22 @@ export function calculateBudgetSummary(
   accounts: BudgetAccount[],
   transactions: BudgetTransaction[]
 ): BudgetSummary {
-  const allocated = accounts.reduce((total, account) => total + account.allocated_amount, 0);
+  const accountIds = new Set(accounts.map(account => account.id));
+  const scoped = transactions.filter(transaction => transaction.budget_account_id !== null && accountIds.has(transaction.budget_account_id));
+  const allocated = accounts.reduce((total, account) => total + Math.round(account.allocated_amount * 100), 0) / 100;
 
-  const spent = transactions
+  const spent = scoped
     .filter((transaction) => transaction.status === "approved" || transaction.status === "reimbursed")
-    .reduce((total, transaction) => total + transaction.amount, 0);
+    .reduce((total, transaction) => total + Math.round(transaction.amount * 100), 0) / 100;
 
-  const pending = transactions
+  const pending = scoped
     .filter((transaction) => transaction.status === "submitted")
-    .reduce((total, transaction) => total + transaction.amount, 0);
+    .reduce((total, transaction) => total + Math.round(transaction.amount * 100), 0) / 100;
 
   return {
     allocated,
     spent,
     pending,
-    remaining: allocated - spent - pending,
+    remaining: (Math.round(allocated * 100) - Math.round(spent * 100) - Math.round(pending * 100)) / 100,
   };
 }

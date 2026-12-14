@@ -13,6 +13,7 @@ import {
 import useRoles from "../../auth/useRoles";
 import { ActionCard, Badge, Button, Card, EmptyState, Input, PageHeader, SectionHeader, Select, Textarea } from "../../components/ui";
 import EventTagBadges from "../../components/events/EventTagBadges";
+import EventDateTimeFields from "../../components/events/EventDateTimeFields";
 import {
   defaultEventType,
   eventTypeOptions,
@@ -29,7 +30,7 @@ import {
 import {
   compareEventDateTimes,
   formatEventDateTime,
-  isEventEndAfterStart,
+  getEventDateTimeRangeError,
   toEventDateTimeInputValue,
   toEventTimestamp,
 } from "../../lib/eventDateTime";
@@ -41,6 +42,7 @@ type EventRow = {
   description: string | null;
   start: string;
   end: string;
+  is_mandatory: boolean;
   created_by: string;
   event_type: EventTypeSlug | null;
   event_tags: EventTypeSlug[] | null;
@@ -55,6 +57,7 @@ type EventDraft = {
   event_tags: EventTypeSlug[];
   start: string;
   end: string;
+  is_mandatory: boolean;
   visible_to_alum: boolean;
   visible_to_neophyte: boolean;
 };
@@ -96,6 +99,7 @@ export default function ManageEvents({
     event_tags: [],
     start: "",
     end: "",
+    is_mandatory: false,
     visible_to_alum: false,
     visible_to_neophyte: false,
   });
@@ -178,7 +182,7 @@ export default function ManageEvents({
 
       let query = supabase
         .from("events")
-        .select("id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte");
+        .select("id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, is_mandatory");
 
       if (scopedEventTypeList) {
         query = query.in("event_type", scopedEventTypeList);
@@ -245,6 +249,7 @@ export default function ManageEvents({
       event_tags: [defaultDraftEventType],
       start: "",
       end: "",
+      is_mandatory: false,
       visible_to_alum: defaultDraftEventType === "alumni_event",
       visible_to_neophyte: false,
     });
@@ -270,8 +275,9 @@ export default function ManageEvents({
       return;
     }
 
-    if (!isEventEndAfterStart(draft.start, draft.end)) {
-      setErrorMessage("End date/time must be after start date/time.");
+    const dateTimeError = getEventDateTimeRangeError(draft.start, draft.end);
+    if (dateTimeError) {
+      setErrorMessage(dateTimeError);
       return;
     }
 
@@ -286,6 +292,7 @@ export default function ManageEvents({
       event_tags: eventTagsForSave,
       start: toEventTimestamp(draft.start),
       end: toEventTimestamp(draft.end),
+      is_mandatory: draft.is_mandatory,
       visible_to_alum: eventTagsForSave.includes("alumni_event") || draft.visible_to_alum,
       visible_to_neophyte: draft.visible_to_neophyte,
     };
@@ -302,7 +309,7 @@ export default function ManageEvents({
         .from("events")
         .update(eventPayload)
         .eq("id", editingId)
-        .select("id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte")
+        .select("id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, is_mandatory")
         .single();
 
       if (error) {
@@ -318,7 +325,7 @@ export default function ManageEvents({
           ...eventPayload,
           created_by: userId,
         })
-        .select("id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte")
+        .select("id, created_at, title, description, event_type, event_tags, start, end, created_by, visible_to_alum, visible_to_neophyte, is_mandatory")
         .single();
 
       if (error) {
@@ -341,6 +348,7 @@ export default function ManageEvents({
       event_tags: normalizeEventTags(event.event_tags, event.event_type),
       start: toEventDateTimeInputValue(event.start),
       end: toEventDateTimeInputValue(event.end),
+      is_mandatory: event.is_mandatory,
       visible_to_alum: eventHasTag(event.event_tags, "alumni_event", event.event_type) || event.visible_to_alum,
       visible_to_neophyte: event.visible_to_neophyte,
     });
@@ -498,18 +506,14 @@ export default function ManageEvents({
                 })}
               </div>
             </fieldset>
-            <Input
-              label="Start"
-              type="datetime-local"
-              value={draft.start}
-              onChange={(event) => setDraft((current) => ({ ...current, start: event.target.value }))}
-            />
-            <Input
-              label="End"
-              type="datetime-local"
-              value={draft.end}
-              onChange={(event) => setDraft((current) => ({ ...current, end: event.target.value }))}
-            />
+            <EventDateTimeFields start={draft.start} end={draft.end} disabled={saving}
+              onStartChange={value => setDraft(current => ({ ...current, start: value }))}
+              onEndChange={value => setDraft(current => ({ ...current, end: value }))} />
+            <label className="form-check budget-form-full">
+              <input className="form-check-input" type="checkbox" checked={draft.is_mandatory} disabled={saving}
+                onChange={event => setDraft(current => ({ ...current, is_mandatory: event.target.checked }))} />
+              <span className="form-check-label">Mandatory event</span>
+            </label>
           </div>
 
           {isAlumniEventSelected ? (
@@ -593,7 +597,7 @@ export default function ManageEvents({
                 <strong>Ends:</strong> {formatEventDateTime(event.end)}
               </p>
               <div className="d-flex gap-2 flex-wrap mt-2">
-                <EventTagBadges eventTags={event.event_tags} eventType={event.event_type} />
+                <EventTagBadges isMandatory={event.is_mandatory} eventTags={event.event_tags} eventType={event.event_type} />
                 <Badge variant="info">brother</Badge>
                 {(eventHasTag(event.event_tags, "alumni_event", event.event_type) || event.visible_to_alum) && <Badge variant="info">alum</Badge>}
                 {event.visible_to_neophyte && <Badge variant="info">neophyte</Badge>}

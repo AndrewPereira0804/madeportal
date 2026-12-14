@@ -24,6 +24,7 @@ type EmergencyContactsSectionProps = {
   idPrefix: string;
   canReadAll?: boolean;
   canManageAll?: boolean;
+  readOnly?: boolean;
   title?: string;
   className?: string;
 };
@@ -36,13 +37,13 @@ export default function EmergencyContactsSection({
   idPrefix,
   canReadAll = false,
   canManageAll = false,
+  readOnly = false,
   title = "Emergency contacts",
   className,
 }: EmergencyContactsSectionProps) {
-  const canManage = Boolean(
-    targetUserId && currentUserId && (targetUserId === currentUserId || canManageAll)
-  );
-  const canRead = Boolean(targetUserId && (canManage || canReadAll || canManageAll));
+  const isOwner = Boolean(targetUserId && currentUserId && targetUserId === currentUserId);
+  const canManage = !readOnly && Boolean(targetUserId && currentUserId && (isOwner || canManageAll));
+  const canRead = Boolean(targetUserId && (isOwner || canReadAll || canManageAll));
 
   const [contacts, setContacts] = useState<EmergencyContactRow[]>([]);
   const [draft, setDraft] = useState<EmergencyContactDraft>(() => createBlankEmergencyContactDraft());

@@ -4,6 +4,7 @@ import { useAuth } from "../../auth/authContext";
 import { editSubmittedBudgetTransaction, submitBudgetTransaction } from "../../lib/budgetQueries";
 import type { BudgetTransaction } from "../../lib/budget";
 import { Button, Card, Input, SectionHeader, Select, Textarea } from "../ui";
+import { usePhoneLayout } from "../../lib/usePhoneLayout";
 
 const categories = [
   "Food",
@@ -17,7 +18,8 @@ const categories = [
 ];
 
 type SubmitExpenseFormProps = {
-  budgetAccountId: string;
+  budgetAccountId?: string | null;
+  personalOnly?: boolean;
   onSubmitted: () => Promise<void>;
   expense?: BudgetTransaction;
   onCancel?: () => void;
@@ -30,6 +32,7 @@ type ExpenseDraft = {
   description: string;
   transactionDate: string;
   isHouseCard: boolean;
+  budgetSuggestion: string;
 };
 
 const emptyDraft: ExpenseDraft = {
@@ -39,6 +42,7 @@ const emptyDraft: ExpenseDraft = {
   description: "",
   transactionDate: "",
   isHouseCard: false,
+  budgetSuggestion: "",
 };
 
 function toNullableText(value: string) {
@@ -68,11 +72,13 @@ function validateDraft(draft: ExpenseDraft) {
   return null;
 }
 
-export default function SubmitExpenseForm({ budgetAccountId, onSubmitted, expense, onCancel }: SubmitExpenseFormProps) {
+export default function SubmitExpenseForm({ budgetAccountId = null, personalOnly = false, onSubmitted, expense, onCancel }: SubmitExpenseFormProps) {
   const { session } = useAuth();
+  const isPhone = usePhoneLayout();
   const [draft, setDraft] = useState<ExpenseDraft>(() => expense ? {
     amount: String(expense.amount), vendor: expense.vendor ?? "", category: expense.category ?? "",
     description: expense.description ?? "", transactionDate: expense.transaction_date ?? "", isHouseCard: expense.is_house_card,
+    budgetSuggestion: expense.budget_suggestion ?? "",
   } : emptyDraft);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -107,6 +113,7 @@ export default function SubmitExpenseForm({ budgetAccountId, onSubmitted, expens
         description: draft.description.trim(),
         transaction_date: draft.transactionDate,
         is_house_card: draft.isHouseCard,
+        budget_suggestion: toNullableText(draft.budgetSuggestion),
       };
       if (expense) await editSubmittedBudgetTransaction(expense, details);
       else await submitBudgetTransaction({ ...details, budget_account_id: budgetAccountId, submitted_by: userId });
@@ -135,7 +142,7 @@ export default function SubmitExpenseForm({ budgetAccountId, onSubmitted, expens
       <form className="budget-submit-form" onSubmit={handleSubmit}>
         <SectionHeader
           size="sm"
-          title={expense ? "Edit submitted expense" : "Submit expense"}
+          title={expense ? "Edit submitted expense" : personalOnly ? "Request reimbursement" : "Submit expense"}
           description="Submitted expenses can be edited or deleted. Approval locks the details."
         />
 
@@ -167,6 +174,7 @@ export default function SubmitExpenseForm({ budgetAccountId, onSubmitted, expens
           <Input
             id="expenseVendor"
             label="Vendor"
+            hint={isPhone ? "Optional" : undefined}
             value={draft.vendor}
             onChange={(event) => setDraft((current) => ({ ...current, vendor: event.target.value }))}
             disabled={saving}
@@ -198,7 +206,16 @@ export default function SubmitExpenseForm({ budgetAccountId, onSubmitted, expens
           />
         </div>
 
-        <div>
+        {isPhone ? <details className="finance-optional-fields" open={Boolean(expense?.budget_suggestion) || undefined}>
+          <summary>Budget or purpose (optional)</summary>
+          <Input label="Related budget or purpose (optional)" value={draft.budgetSuggestion} maxLength={500}
+            hint="The treasurer will choose a tracked budget or leave this expense unbudgeted."
+            onChange={event => setDraft(current => ({ ...current, budgetSuggestion: event.target.value }))} disabled={saving} />
+        </details> : <Input label="Related budget or purpose (optional)" value={draft.budgetSuggestion} maxLength={500}
+          hint="The treasurer will choose a tracked budget or leave this expense unbudgeted."
+          onChange={event => setDraft(current => ({ ...current, budgetSuggestion: event.target.value }))} disabled={saving} />}
+
+        {!personalOnly && budgetAccountId && <div>
           <Button
             type="button"
             variant={draft.isHouseCard ? "primary" : "outline-secondary"}
@@ -214,10 +231,10 @@ export default function SubmitExpenseForm({ budgetAccountId, onSubmitted, expens
               ? "Paid with the House Card. No reimbursement needed."
               : "Paid personally. Sent for reimbursement after approval."}
           </p>
-        </div>
+        </div>}
 
         <Button type="submit" loading={saving}>
-          {saving ? "Saving..." : expense ? "Save changes" : "Submit expense"}
+          {saving ? "Saving..." : expense ? "Save changes" : personalOnly ? "Submit reimbursement request" : "Submit expense"}
         </Button>
         {onCancel && <Button type="button" variant="outline-secondary" disabled={saving} onClick={onCancel}>Cancel</Button>}
       </form>

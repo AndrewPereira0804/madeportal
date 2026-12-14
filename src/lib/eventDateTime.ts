@@ -1,7 +1,7 @@
 const eventDateTimePattern =
   /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?$/;
 
-const eventTimeZone = "America/New_York";
+export const eventTimeZone = "America/New_York";
 
 type EventDateTimeParts = {
   year: number;
@@ -38,7 +38,7 @@ function parseFloatingEventDateTime(value: string): EventDateTimeParts | null {
   const [, year, month, day, hour, minute, second = "00", fraction = "0"] = match;
   const millisecond = Number(fraction.slice(0, 3).padEnd(3, "0"));
 
-  return {
+  const parts = {
     year: Number(year),
     month: Number(month),
     day: Number(day),
@@ -47,6 +47,19 @@ function parseFloatingEventDateTime(value: string): EventDateTimeParts | null {
     second: Number(second),
     millisecond,
   };
+  const date = toUtcDate(parts);
+  if (parts.year < 1 || parts.month < 1 || parts.month > 12 || parts.day < 1 ||
+      parts.hour > 23 || parts.minute > 59 || parts.second > 59 ||
+      date.getUTCFullYear() !== parts.year || date.getUTCMonth() !== parts.month - 1 ||
+      date.getUTCDate() !== parts.day) return null;
+  return parts;
+}
+
+function toUtcDate(parts: EventDateTimeParts) {
+  const date = new Date(0);
+  date.setUTCFullYear(parts.year, parts.month - 1, parts.day);
+  date.setUTCHours(parts.hour, parts.minute, parts.second, parts.millisecond);
+  return date;
 }
 
 function toDate(parts: EventDateTimeParts) {
@@ -81,6 +94,38 @@ function toEventTimeZoneTimestamp(date: Date) {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
+/** Resolve New York wall time; repeated fall-back times use the first occurrence. */
+export function eventDateTimeToInstant(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const cleaned = value.trim();
+  const parts = parseFloatingEventDateTime(cleaned);
+  if (!parts) {
+    // Explicitly zoned timestamps are already instants. Never interpret an
+    // invalid wall time or date-only string in the browser's local timezone.
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(cleaned)) return null;
+    const localPart = cleaned.replace(/(?:Z|[+-]\d{2}:?\d{2})$/i, "");
+    if (!parseFloatingEventDateTime(localPart)) return null;
+    const date = new Date(cleaned);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  const wallTimeMs = toUtcDate(parts).getTime();
+  const candidates: number[] = [];
+  // Both sides of the transition supply the two possible fall-back offsets.
+  for (const delta of [-86_400_000, 0, 86_400_000]) {
+    const sample = new Date(wallTimeMs + delta);
+    const mapped = getTimeZonePartMap(sample);
+    const mappedUtc = toUtcDate({
+      year: Number(mapped.year), month: Number(mapped.month), day: Number(mapped.day),
+      hour: Number(mapped.hour), minute: Number(mapped.minute), second: Number(mapped.second), millisecond: 0,
+    }).getTime();
+    const offset = mappedUtc - (sample.getTime() - parts.millisecond);
+    const candidate = new Date(wallTimeMs - offset);
+    if (toEventTimeZoneTimestamp(candidate) === formatPartsForTimestamp(parts)) candidates.push(candidate.getTime());
+  }
+  return candidates.length ? new Date(Math.min(...candidates)) : null;
+}
+
 export function toEventTimestamp(localDateTimeValue: string) {
   const parsed = parseFloatingEventDateTime(localDateTimeValue);
   if (!parsed) {
@@ -100,14 +145,15 @@ export function toEventDateTimeInputValue(value: string | null | undefined) {
     return `${parsed.year}-${pad(parsed.month)}-${pad(parsed.day)}T${pad(parsed.hour)}:${pad(parsed.minute)}`;
   }
 
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
+  const date = eventDateTimeToInstant(value);
+  if (!date) {
     return "";
   }
 
   return toEventTimeZoneTimestamp(date).slice(0, 16);
 }
 
+/** Calendar-grid coordinate in the viewer's timezone, not an absolute instant. */
 export function parseEventDateTime(value: string | null | undefined) {
   if (!value) {
     return null;
@@ -118,8 +164,9 @@ export function parseEventDateTime(value: string | null | undefined) {
     return toDate(parsed);
   }
 
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  const date = eventDateTimeToInstant(value);
+  const chapterParts = date ? parseFloatingEventDateTime(toEventTimeZoneTimestamp(date)) : null;
+  return chapterParts ? toDate(chapterParts) : null;
 }
 
 export function getEventDateTimeMs(value: string | null | undefined) {
@@ -130,29 +177,23 @@ export function compareEventDateTimes(left: string | null | undefined, right: st
   return getEventDateTimeMs(left) - getEventDateTimeMs(right);
 }
 
+export function getEventDateTimeRangeError(start: string, end: string) {
+  const first = eventDateTimeToInstant(start);
+  const last = eventDateTimeToInstant(end);
+  if (!first || !last) return "Enter valid start and end times in America/New_York. Times skipped by daylight saving time are not available.";
+  return last.getTime() > first.getTime() ? null : "End date/time must be after start date/time.";
+}
+
 export function isEventEndAfterStart(start: string, end: string) {
-  return compareEventDateTimes(end, start) > 0;
+  return getEventDateTimeRangeError(start, end) === null;
 }
 
 export function formatEventDateTime(
   value: string | null | undefined,
   options: Intl.DateTimeFormatOptions = defaultDateTimeOptions,
 ) {
-  if (!value) {
-    return "Time not set";
-  }
-
-  const parsed = parseFloatingEventDateTime(value);
-  if (parsed) {
-    return toDate(parsed).toLocaleString("en-US", options);
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "Time not set";
-  }
-
-  return date.toLocaleString("en-US", { timeZone: eventTimeZone, ...options });
+  const date = eventDateTimeToInstant(value);
+  return date ? date.toLocaleString("en-US", { ...options, timeZone: eventTimeZone }) : "Time not set";
 }
 
 export function toCurrentEventTimestamp(date = new Date()) {

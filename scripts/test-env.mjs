@@ -8,6 +8,7 @@ import { createClient } from '@supabase/supabase-js';
 import { accounts, fixturePassword, recordIds } from '../testing/fixtures.mjs';
 import { seedFixtures } from '../testing/seed-fixtures.mjs';
 import { ensureLoopback } from '../testing/docker-loopback.mjs';
+import { reviewSchemaAdditions } from '../testing/schema-additions.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workspace = path.join(root, '.test-env');
@@ -148,7 +149,7 @@ async function verify() {
   const rows = JSON.parse(await sql(`SELECT jsonb_agg(c ORDER BY kind, name) FROM (${query}) c;`));
   const baseline = JSON.parse(await readFile(path.join(root, 'testing/schema-baseline.json'), 'utf8'));
   const grouped = {};
-  for (const row of rows) {
+  for (const row of reviewSchemaAdditions(rows, baseline.additionalColumns)) {
     if (['extension', 'default_acl', 'schema_acl'].includes(row.kind)) continue;
     (grouped[row.kind] ??= []).push(`${row.name}:${catalogDigest(row)}`);
   }
@@ -164,6 +165,7 @@ async function verify() {
     announcements: 1, announcement_replies: 1, announcement_likes: 0,
     events: 2, event_attendance: 0, budget_cycles: 1, budget_accounts: 2,
     budget_transactions: 1, emergency_contacts: 1, wait_on_schedules: 0,
+    member_payment_requests: 0, member_payments: 0, finance_activity: 0,
     wait_on_assignments: 0, audit_log: 0, transactions: 0,
   };
   for (const [table, expected] of Object.entries(expectedCounts)) {

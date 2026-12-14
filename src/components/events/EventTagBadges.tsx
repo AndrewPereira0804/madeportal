@@ -11,6 +11,7 @@ type EventTagBadgesProps = {
   eventType?: string | null;
   className?: string;
   maxTags?: number;
+  isMandatory?: boolean;
 };
 
 export default function EventTagBadges({
@@ -18,6 +19,7 @@ export default function EventTagBadges({
   eventType,
   className,
   maxTags,
+  isMandatory = false,
 }: EventTagBadgesProps) {
   const tags = normalizeEventTags(eventTags, eventType);
   const visibleTags = typeof maxTags === "number" ? tags.slice(0, maxTags) : tags;
@@ -25,6 +27,7 @@ export default function EventTagBadges({
 
   return (
     <span className={cx("event-tag-list", className)}>
+      {isMandatory && <Badge variant="warning">Mandatory</Badge>}
       {visibleTags.map((tag) => (
         <Badge key={tag} variant="neutral" className={`event-type-badge ${getEventTypeClassName(tag)}`}>
           {getEventTypeLabel(tag)}

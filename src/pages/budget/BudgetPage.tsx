@@ -8,9 +8,9 @@ import {
 import useRoles from "../../auth/useRoles";
 import BudgetAccountTable from "../../components/budget/BudgetAccountTable";
 import BudgetSummaryCards from "../../components/budget/BudgetSummaryCards";
-import { Button, Card, EmptyState, PageHeader, SectionHeader } from "../../components/ui";
-import { calculateBudgetSummary, type BudgetAccount, type BudgetCycle, type BudgetTransaction } from "../../lib/budget";
-import { getActiveBudgetCycle, getBudgetAccountsForCycle, getTransactionsForAccounts } from "../../lib/budgetQueries";
+import { Button, Card, EmptyState, PageHeader, SectionHeader, Select } from "../../components/ui";
+import { calculateBudgetSummary, getBudgetYear, type BudgetAccount, type BudgetCycle, type BudgetTransaction } from "../../lib/budget";
+import { getAllBudgetCycles, getBudgetAccountsForCycle, getTransactionsForAccounts } from "../../lib/budgetQueries";
 
 function getCycleLabel(cycle: BudgetCycle) {
   if (cycle.name) {
@@ -37,6 +37,8 @@ export default function BudgetPage({
 }: BudgetPageProps = {}) {
   const { roles, loading: rolesLoading } = useRoles();
   const [cycle, setCycle] = useState<BudgetCycle | null>(null);
+  const [cycles, setCycles] = useState<BudgetCycle[]>([]);
+  const [selectedCycleId, setSelectedCycleId] = useState("");
   const [accounts, setAccounts] = useState<BudgetAccount[]>([]);
   const [transactions, setTransactions] = useState<BudgetTransaction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,7 +52,9 @@ export default function BudgetPage({
       setErrorMessage(null);
 
       try {
-        const activeCycle = await getActiveBudgetCycle();
+        const nextCycles = await getAllBudgetCycles();
+        if (!ignore) setCycles(nextCycles);
+        const activeCycle = nextCycles.find(cycle => selectedCycleId ? cycle.id === selectedCycleId : cycle.is_active) ?? null;
         if (!activeCycle) {
           if (!ignore) {
             setCycle(null);
@@ -97,7 +101,7 @@ export default function BudgetPage({
     return () => {
       ignore = true;
     };
-  }, [roles, rolesLoading]);
+  }, [roles, rolesLoading, selectedCycleId]);
 
   const hasBudgetAdminAccess = canManageBudgets(roles);
   const visibleAccounts = useMemo(
@@ -112,7 +116,7 @@ export default function BudgetPage({
     [visibleAccounts]
   );
   const visibleTransactions = useMemo(
-    () => transactions.filter((transaction) => visibleAccountIds.has(transaction.budget_account_id)),
+    () => transactions.filter((transaction) => transaction.budget_account_id !== null && visibleAccountIds.has(transaction.budget_account_id)),
     [transactions, visibleAccountIds]
   );
   const summary = useMemo(
@@ -139,6 +143,11 @@ export default function BudgetPage({
           ) : undefined
         }
       />
+
+      <Select label="Budget year or historical period" value={selectedCycleId} onChange={event => setSelectedCycleId(event.target.value)}>
+        <option value="">Current year ({getBudgetYear()})</option>
+        {cycles.map(period => <option key={period.id} value={period.id}>{period.name}{period.year === null ? " (historical period)" : ""}</option>)}
+      </Select>
 
       {(loading || rolesLoading) && (
         <div className="budget-loading">

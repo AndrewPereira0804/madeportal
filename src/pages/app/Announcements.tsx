@@ -4,7 +4,7 @@ import Announcement, {
 } from "./Announcement";
 import { useEffect, useState } from "react";
 import supabase from "../../config/supabaseClient";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../auth/authContext";
 import {
     canCreateAnnouncements,
@@ -13,6 +13,7 @@ import {
 } from "../../auth/roleAccess";
 import useRoles from "../../auth/useRoles";
 import { Button, Card, EmptyState, PageHeader } from "../../components/ui";
+import { usePhoneLayout } from "../../lib/usePhoneLayout";
 
 type AnnouncementRow = {
     id: AnnouncementData["id"];
@@ -172,6 +173,9 @@ function applyAnnouncementMetadata(
 }
 
 export default function Announcements() {
+    const isPhone = usePhoneLayout();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const location = useLocation();
     const navigate = useNavigate();
     const { session } = useAuth();
     const { roles } = useRoles();
@@ -183,6 +187,26 @@ export default function Announcements() {
     const canDeleteAny = canDeleteAnyAnnouncement(roles);
     const canUpdateAny = canUpdateAnyAnnouncement(roles);
     const canCreate = canCreateAnnouncements(roles);
+    const phonePostId = isPhone ? searchParams.get("post") : null;
+    const displayedAnnouncements = phonePostId
+        ? announcements.filter(announcement => String(announcement.id) === phonePostId)
+        : announcements;
+
+    function openPhonePost(postId: AnnouncementRow["id"]) {
+        const next = new URLSearchParams(searchParams);
+        next.set("post", String(postId));
+        setSearchParams(next, { state: { postsFromList: true } });
+    }
+
+    function backToPosts() {
+        if (location.state?.postsFromList) {
+            navigate(-1);
+            return;
+        }
+        const next = new URLSearchParams(searchParams);
+        next.delete("post");
+        setSearchParams(next, { replace: true });
+    }
 
     useEffect(() => {
         let ignore = false;
@@ -276,6 +300,7 @@ export default function Announcements() {
             setAnnouncements((currentAnnouncements) =>
                 currentAnnouncements.filter((announcement) => announcement.id !== announcementId)
             );
+            if (phonePostId === String(announcementId)) backToPosts();
         } catch (error) {
             const message =
                 error instanceof Error ? error.message : "An unexpected error occurred while deleting.";
@@ -468,11 +493,11 @@ export default function Announcements() {
     return (
         <Card className="announcements-page">
             <PageHeader
-                title="Announcements"
-                subtitle="Latest chapter updates and notices."
+                title={phonePostId ? "Post" : "Announcements"}
+                subtitle={phonePostId ? undefined : "Latest chapter updates and notices."}
                 bordered
                 actions={
-                    canCreate ? (
+                    phonePostId ? <Button variant="outline-secondary" onClick={backToPosts}>Back to posts</Button> : canCreate ? (
                         <Button type="button" onClick={() => navigate("create")}>
                             Create Announcement
                         </Button>
@@ -484,22 +509,24 @@ export default function Announcements() {
             {errorMessage && (
                 <p className="announcements-state announcements-state-error">{errorMessage}</p>
             )}
-            {!loading && !errorMessage && announcements.length === 0 && (
+            {!loading && !errorMessage && displayedAnnouncements.length === 0 && (
                 <EmptyState
-                    title="No announcements yet"
-                    description="Chapter updates, notices, and operational posts will appear here."
+                    title={phonePostId ? "Post unavailable" : "No announcements yet"}
+                    description={phonePostId ? "This post may have been removed or is not available to your account." : "Chapter updates, notices, and operational posts will appear here."}
                     action={
-                        canCreate ? (
+                        !phonePostId && canCreate ? (
                             <Button type="button" onClick={() => navigate("create")}>Create announcement</Button>
                         ) : undefined
                     }
                 />
             )}
 
-            {!loading && !errorMessage && announcements.length > 0 && (
+            {!loading && !errorMessage && displayedAnnouncements.length > 0 && (
                 <div className="announcements-container">
-                    {announcements.map((announcement: AnnouncementRow) => (
+                    {displayedAnnouncements.map((announcement: AnnouncementRow) => (
                         <Announcement
+                            compact={isPhone && !phonePostId}
+                            onReadMore={() => openPhonePost(announcement.id)}
                             key={announcement.id}
                             id={announcement.id}
                             title={announcement.title}

@@ -1,16 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { test as base, expect, type Page } from '@playwright/test';
 import type { BudgetTransaction } from '../../src/lib/budget';
+import type { MemberPayment, MemberPaymentRequest } from '../../src/lib/memberFinance';
 import { localClients } from '../../testing/local-clients.mjs';
 import { fixturePassword, recordIds } from '../../testing/fixtures.mjs';
 
 type LocalDb = ReturnType<typeof localClients>;
-type AccountKey = 'admin' | 'treasurer' | 'chair' | 'rush' | 'member' | 'pending' | 'suspended';
+type AccountKey = 'admin' | 'president' | 'treasurer' | 'chair' | 'rush' | 'member' | 'other-member' | 'alumni' | 'neophyte' | 'pending' | 'suspended';
 type TestData = {
   tag: string;
   userId: (key: AccountKey) => string;
   expense: (patch?: Partial<BudgetTransaction>) => Promise<BudgetTransaction>;
   expenses: () => Promise<BudgetTransaction[]>;
+  paymentRequest: (patch?: Partial<MemberPaymentRequest>) => Promise<MemberPaymentRequest>;
+  paymentRequests: () => Promise<MemberPaymentRequest[]>;
+  payments: () => Promise<MemberPayment[]>;
 };
 
 export const accountPath = (id = recordIds.socialBudget) => `/app/tools/treasurer/accounts/${id}`;
@@ -54,9 +58,25 @@ export const test = base.extend<{ data: TestData; networkGuard: void }, { localD
       expect(result.error).toBeNull();
       return result.data as BudgetTransaction[];
     };
+    const paymentRequests = async () => {
+      const result = await localDb.admin.from('member_payment_requests').select('*').like('title', `${tag}%`);
+      expect(result.error).toBeNull();
+      return result.data as MemberPaymentRequest[];
+    };
+    const payments = async () => {
+      const requests = await paymentRequests();
+      if (!requests.length) return [];
+      const result = await localDb.admin.from('member_payments').select('*').in('request_id', requests.map(r => r.id));
+      expect(result.error).toBeNull();
+      return result.data as MemberPayment[];
+    };
     info.annotations.push({ type: 'local-fixture', description: tag });
     try {
-      await provide({ tag, userId, expenses, expense: async (patch = {}) => {
+      await provide({ tag, userId, expenses, paymentRequests, payments, paymentRequest: async (patch = {}) => {
+        const result = await localDb.admin.from('member_payment_requests').insert({ member_id:userId('member'),title:tag,
+          description:'Fictional dues',category:'dues',amount:300,due_date:'2026-10-01',created_by:userId('treasurer'),...patch }).select('*').single();
+        expect(result.error).toBeNull(); return result.data as MemberPaymentRequest;
+      }, expense: async (patch = {}) => {
         const status = patch.status ?? 'submitted';
         const result = await localDb.admin.from('budget_transactions').insert({
           budget_account_id: recordIds.socialBudget, submitted_by: userId('chair'), amount: 42.23,
@@ -69,6 +89,8 @@ export const test = base.extend<{ data: TestData; networkGuard: void }, { localD
         return result.data as BudgetTransaction;
       } });
     } finally {
+      const chargeCleanup = await localDb.admin.from('member_payment_requests').delete().like('title', `${tag}%`);
+      expect(chargeCleanup.error, 'Could not clean up browser payment requests').toBeNull();
       const result = await localDb.admin.from('budget_transactions').delete().like('vendor', `${tag}%`);
       expect(result.error, 'Could not clean up the disposable browser expense').toBeNull();
       expect(await expenses()).toEqual([]);
@@ -84,7 +106,7 @@ export async function login(page: Page, key: AccountKey, destination = '/app') {
   await page.getByLabel('Email', { exact: true }).fill(`${key}@portal.test`);
   await page.getByLabel('Password', { exact: true }).fill(fixturePassword);
   await page.getByRole('button', { name: 'Login', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`${key === 'pending' ? '/pending' : key === 'suspended' ? '/suspended' : destination}$`));
+  await expect(page).toHaveURL(key === 'pending' ? '/pending' : key === 'suspended' ? '/suspended' : destination);
 }
 
 export function requestCard(page: Page, vendor: string) {

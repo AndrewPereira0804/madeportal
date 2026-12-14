@@ -1,45 +1,52 @@
 {
-  "source": "Reviewed production catalog (2026-10-20) plus the reviewed 20261020200556 expense lifecycle migration, deployed to demo and production on 2026-10-20. Platform extensions, schema ACLs, and default privileges are excluded.",
+  "source": "Reviewed finance replay through 20261025205337 plus the explicit additive column/grant contract for 20261214160000_add_mandatory_events. The original catalog fingerprint is retained and the addition is checked separately. Hosted state is not asserted. Platform extensions, schema ACLs, and default privileges are excluded.",
+  "additionalColumns": [
+    {
+      "name": "public.events.is_mandatory",
+      "definition": { "type": "boolean", "not_null": true, "default": "false", "identity": "", "generated": "" },
+      "grantsLike": "public.events.event_tags"
+    }
+  ],
   "objects": {
     "column": {
-      "count": 121,
-      "sha256": "036d34ee93cd2a3d3506853ba1527592c218fad99c6ba5e37cc095e057993ead"
+      "count": 161,
+      "sha256": "c7d6ad0c9eae4b9bd2e777482f9be0b2bdde7a44b7e272c6767718b87a66b72f"
     },
     "column_grant": {
-      "count": 1228,
-      "sha256": "8e65ace626391bc6f40dcf8c272e97288ef750dfa6653145a8735b7a71fe19a5"
+      "count": 1596,
+      "sha256": "66295d17c712f721070832c12ddc81a4e3827308fd98f60b4ccd91d69148c197"
     },
     "constraint": {
-      "count": 75,
-      "sha256": "6a4151950270fda9430dc25eb008913f52fa096b5e2b8989c308db8acad72d50"
+      "count": 103,
+      "sha256": "73a49210c8481650baeeea8036357e85093c29eee5af5de82fd62f76c4264903"
     },
     "enum": {
       "count": 1,
       "sha256": "5e24f98c20ae3e0c04844fd08fcc354960b5de77a8f7e323c5c34fd79f74b3c4"
     },
     "function": {
-      "count": 45,
-      "sha256": "a64d1fd371c70d378ff397c11c2b7f0e9f6c3a402b5bbd975863b4e44115e3fc"
+      "count": 57,
+      "sha256": "b8204af4c86cd957bf35a973763596cd3a38c675ce93376896781fb5d98c8d46"
     },
     "index": {
-      "count": 33,
-      "sha256": "c98c37a87514995f39761f535848edb1f85f409070132c2c2e5ae2cc405c880c"
+      "count": 44,
+      "sha256": "a92434e96a49fceb5b72afba6f562dd75e65efbcd47bff7a419645369a7ccd74"
     },
     "policy": {
-      "count": 58,
-      "sha256": "5f661d8ff93302b2f494f03f111ae6bb7046120c62a5a71565b3dd036425276d"
+      "count": 61,
+      "sha256": "ae3b625f0dfe3a1f3b5b347f22ee552c3244af787df49ccab014a999fd6bae07"
     },
     "relation": {
-      "count": 21,
-      "sha256": "1136256b35b28f4618f89d33475a2561d7521a9452b90d06ab916a82bd169b4f"
+      "count": 25,
+      "sha256": "f1fd900c75c4372d574161cb0ff736ac118a0fced9386965dd7962902edcc760"
     },
     "table_grant": {
-      "count": 291,
-      "sha256": "e3b8c1e3e153f6318b43d1d735df32ad3def9e19fe0b198d4980352da497f08c"
+      "count": 336,
+      "sha256": "ff08de3be31518c3fb075b5c685da67e53deed8bcea0fe24af45aff8b77c2522"
     },
     "trigger": {
-      "count": 13,
-      "sha256": "f17bfc5488706e2a5c1d6cbb71fc9cf61367d7baf3e2c8c986b8309714e13bad"
+      "count": 19,
+      "sha256": "4df56afa1a0119709e251455fa3ad5c92ddc6fdd2db362b56c6fd86e8aca8a72"
     }
   }
 }

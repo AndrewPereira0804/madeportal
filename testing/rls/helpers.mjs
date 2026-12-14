@@ -91,7 +91,7 @@ export async function applicationContext() {
   async function cleanup() {
     const failures = [];
     const attempt = async fn => { try { await fn(); } catch (error) { failures.push(error); } };
-    for (const table of ['event_attendance', 'announcement_replies', 'announcement_likes', 'budget_transactions', 'wait_on_assignments', 'wait_on_schedules', 'emergency_contacts', 'events', 'announcements', 'calendars', 'budget_accounts', 'budget_cycles', 'audit_log', 'transactions', 'roles', 'majors']) {
+    for (const table of ['member_payments', 'member_payment_requests', 'finance_activity', 'event_attendance', 'announcement_replies', 'announcement_likes', 'budget_transactions', 'wait_on_assignments', 'wait_on_schedules', 'emergency_contacts', 'events', 'announcements', 'calendars', 'budget_accounts', 'budget_cycles', 'audit_log', 'transactions', 'roles', 'majors']) {
       const ids = [...(created.get(table) || [])];
       if (ids.length) await attempt(async () => ok(await admin.from(table).delete().in(table === 'roles' ? 'slug' : 'id', ids)));
     }
@@ -117,5 +117,5 @@ export async function applicationContext() {
       assert.equal(result.user.id, users[account.key].id, 'Stale fixtures: finish test:env:reset before running tests.');
     }
   } catch (error) { await cleanup(); throw error; }
-  return { admin, actors, users, tag, recordIds, snapshot, insert, make, hidden, deniedChange, deniedInsert, roleScope, eventPayload, announcementPayload, contactPayload, cleanup };
+  return { admin, actors, users, tag, recordIds, track, snapshot, insert, make, hidden, deniedChange, deniedInsert, roleScope, eventPayload, announcementPayload, contactPayload, cleanup };
 }
