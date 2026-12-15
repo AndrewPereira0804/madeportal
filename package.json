@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:deploy": "npm run check:deployment && npm run build",
+    "check:deployment": "node scripts/check-deployment.mjs",
+    "test:deployment": "node --test testing/deployment-gate.test.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "test:env:start": "node scripts/test-env.mjs start",

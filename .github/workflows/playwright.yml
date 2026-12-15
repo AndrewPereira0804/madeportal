@@ -32,6 +32,8 @@ jobs:
       run: npx playwright install --with-deps chromium
     - name: Check local test safeguards
       run: npm run test:env:guards
+    - name: Check deployment gate failures and Vercel wiring
+      run: npm run test:deployment
     - name: Check finance accounting and annual rollover
       run: npm run test:finance
     - name: Check calendar dates, exports, and schema safeguards
