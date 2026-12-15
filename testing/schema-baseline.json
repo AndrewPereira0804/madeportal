@@ -1,5 +1,5 @@
 {
-  "source": "Reviewed finance replay through 20261025205337 plus the explicit additive column/grant contract for 20261214160000_add_mandatory_events. The original catalog fingerprint is retained and the addition is checked separately. Hosted state is not asserted. Platform extensions, schema ACLs, and default privileges are excluded.",
+  "source": "Reviewed finance replay through 20261025205337 plus the explicit additive column/grant contract for 20261214160000_add_mandatory_events. The original catalog fingerprint is retained and the addition is checked separately. Hosted state is not asserted. Platform extensions, schema ACLs, and default privileges are excluded. The function fingerprint additionally includes the reviewed metadata-only portal_release_readiness RPC.",
   "additionalColumns": [
     {
       "name": "public.events.is_mandatory",
@@ -25,8 +25,8 @@
       "sha256": "5e24f98c20ae3e0c04844fd08fcc354960b5de77a8f7e323c5c34fd79f74b3c4"
     },
     "function": {
-      "count": 57,
-      "sha256": "b8204af4c86cd957bf35a973763596cd3a38c675ce93376896781fb5d98c8d46"
+      "count": 58,
+      "sha256": "b83f67c409c93f01a36f2ce05e16f6a816ee6240ccbb59ddd90fe5c5325ba7f9"
     },
     "index": {
       "count": 44,

@@ -1,0 +1,35 @@
+Database compatibility before deployment
+
+Vercel runs `npm run build:deploy` from `vercel.json`. Before compiling the frontend,
+it calls the target database's read-only `portal_release_readiness` RPC with the
+same production-mode Vite URL and public key used by the browser. This applies to
+both production and preview builds, including the demo project. No privileged
+database credentials are needed in Vercel or GitHub Actions.
+
+The build fails if configuration is missing, the database/API is unavailable, the
+readiness RPC is absent, its contract differs from the frontend, or its live
+catalog checks find incompatible columns, types, grants, RLS, RPCs or triggers.
+It checks actual objects rather than migration timestamps: existing hosted
+projects have equivalent migrations recorded under different version IDs.
+
+For this release, install `portal_release_readiness` and apply the compatible
+member-finance and mandatory-event migrations to each target before deploying.
+Installing readiness alone is safe on an older database; it reports missing
+objects without changing financial records. Reconcile migration history and
+verify financial totals as described in `member-finance-rollout.txt`. Do not
+blindly replay older migrations or let the frontend build apply migrations.
+
+Run `npm run check:deployment` with the target's Vite environment to confirm it
+passes, then deploy. Ordinary `npm run build` remains an offline compilation
+check. CI tests gate failures and rehearses real schema/permission drift against
+the disposable database inside rolled-back transactions, then verifies cleanup.
+
+For future frontend database requirements, update the readiness SQL in a new
+migration and bump the contract in both the RPC and `scripts/check-deployment.mjs`.
+Add a regression case for each new requirement. Keep backward compatibility until
+the new frontend is deployed. The gate covers this declared compatibility contract;
+RLS behavior and user workflows remain covered by integration and browser tests.
+
+The gate runs at build time. Promoting an older prebuilt deployment or changing a
+database after deployment requires running the target check again. It does not
+repair an already deployed incompatible frontend or continuously monitor drift.
